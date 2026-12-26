@@ -10,6 +10,9 @@ npm run build    # dist/ 에 정적 파일 생성. 아무 정적 호스팅에나
 npm run data     # 위키데이터·위키백과에서 인물 자료를 다시 받는다 (소개 글은 요청 제한 때문에 오래 걸림)
 ```
 
+## 무덤 앞에 서기
+`src/stand.ts` 가 눈높이 3D 장면을 그린다. 둘레의 길·건물·녹지·물은 지도 타일에서 실제 좌표로 가져오고(`Globe.surroundings`), 무덤 모양·이웃 묘비·나무는 상상이다. 비석·봉분·실내 중 무엇을 그릴지는 `graveKind` 가 정한다.
+
 ## 자료를 고치려면
 - `scripts/corrections.mjs`: 제외할 인물, 잘못된 위치, 덧붙일 설명
 - `scripts/place-names.txt`: 묘지 이름의 한국어 번역
@@ -17,4 +20,4 @@ npm run data     # 위키데이터·위키백과에서 인물 자료를 다시 �
 
 ## 출처
 인물·위치: Wikidata (CC0). 소개 글: 한국어 위키백과 (CC BY-SA). 사진: Wikimedia Commons (파일별 라이선스, 카드에서 링크).
-지도: OpenFreeMap, OpenMapTiles, OpenStreetMap 기여자.
+지형: Tilezen Joerd, Natural Earth. 지도: OpenFreeMap, OpenMapTiles, OpenStreetMap 기여자.

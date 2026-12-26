@@ -1,11 +1,11 @@
-import '@fontsource/gowun-batang/400.css'
-import '@fontsource/gowun-batang/700.css'
-import '@fontsource/gowun-dodum/400.css'
+import '@fontsource-variable/hahmlet/index.css'
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './style.css'
-import { groupCard, h, personCard, personRow } from './card'
+import { groupCard, h, personCard, personRow, photo, source } from './card'
 import { applyFilters, ERAS, type Era, type Filters } from './filters'
 import { FIELDS } from './format'
 import { Globe, HOME } from './globe'
+import { EMPTY, toLocal } from './surroundings'
 import type { Field, Grave } from './types'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -23,7 +23,7 @@ function drawStars() {
   let seed = 7
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   for (let i = 0; i < 420; i++) {
-    x.fillStyle = `rgb(219 228 236 / ${0.15 + rnd() * 0.6})`
+    x.fillStyle = `rgb(239 230 207 / ${0.15 + rnd() * 0.6})`
     x.beginPath(); x.arc(rnd() * c.width, rnd() * c.height, (0.3 + rnd() ** 4 * 1.1) * r, 0, 7); x.fill()
   }
 }
@@ -36,7 +36,7 @@ let byId = new Map<string, Grave>()
 let globe: Globe | undefined
 const at = (g: Grave) => all.filter((x) => x.lng.toFixed(5) === g.lng.toFixed(5) && x.lat.toFixed(5) === g.lat.toFixed(5))
 
-const actions = { close: closeCard, pick: (g: Grave) => openPerson(g), list: openGroup }
+const actions = { close: closeCard, pick: (g: Grave) => openPerson(g), list: openGroup, stand: openStand }
 
 function openCard(nodes: Node[], flat: boolean) {
   card.replaceChildren(...nodes)
@@ -61,6 +61,66 @@ function closeCard() {
   document.body.classList.remove('reading')
   history.replaceState(null, '', location.pathname + location.search)
 }
+
+// 무덤 앞에 서기
+const standing = $('stand')
+let scene: { dispose(): void } | undefined
+let visit = 0
+let visited: Grave | undefined
+const behind = [$('map'), card, ...document.querySelectorAll<HTMLElement>('.panel, #home')]
+async function openStand(g: Grave) {
+  const mine = ++visit
+  visited = g
+  for (const el of behind) el.inert = true
+  scene?.dispose(); scene = undefined
+  standing.hidden = false
+  standing.classList.add('waiting')
+  document.body.classList.add('standing')
+  $('stand-name').textContent = g.name
+  $('stand-place').textContent = [g.place, g.country].filter((x, i, a) => x && a.indexOf(x) === i).join(', ')
+  $<HTMLAnchorElement>('street').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${g.lat},${g.lng}`
+  const frame = $('real')
+  frame.hidden = !g.graveImage
+  frame.replaceChildren()
+  if (g.graveImage) frame.append(
+    h('img', { src: photo(g.graveImage), alt: `${g.name}의 실제 무덤`, referrerPolicy: 'no-referrer', onerror: () => { frame.hidden = true } }),
+    h('figcaption', {}, '실제 무덤 사진 ', source(g.graveImage, '출처')))
+  $('leave').focus()
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (!calm) await new Promise((r) => setTimeout(r, 600))
+  try {
+    const [around, { stand }] = await Promise.all([globe?.surroundings(g) ?? EMPTY, import('./stand')])
+    if (mine !== visit) return
+    globe?.settle(g)
+    const seen = new Set<string>()
+    const neighbors = all.filter((x) => x.precision === 'exact' && x.id !== g.id)
+      .map((x) => ({ grave: x, at: toLocal([x.lng, x.lat], [g.lng, g.lat]) }))
+      .filter(({ at }) => { const d = Math.hypot(...at), k = at.map(Math.round).join(); return d > 6 && d < 350 && !seen.has(k) && seen.add(k) })
+      .sort((a, b) => Math.hypot(...a.at) - Math.hypot(...b.at)).slice(0, 8)
+    const made = await stand($('stand-view'), { grave: g, around, neighbors, calm, onVisit: (n) => { openPerson(n); openStand(n) } })
+    if (mine !== visit) return made.dispose()
+    scene = made
+    $('stand-note').textContent = (made.kind === 'indoor' ? '건물 안의 모습은 상상해 그렸어요.' : '둘레의 길과 건물은 실제 지도에서 가져왔고, 무덤과 나무의 모습은 상상해 그렸어요.')
+      + (g.precision === 'site' ? ' 정확한 자리는 기록에 없어 가운데쯤에 세웠어요.' : '')
+    standing.classList.remove('waiting')
+  } catch (e) {
+    if (mine !== visit) return
+    console.error(e)
+    leaveStand()
+    tell('무덤 앞 장면을 그리지 못했어요. 다시 시도해 주세요.')
+    setTimeout(() => { notice.hidden = true }, 6000)
+  }
+}
+function leaveStand() {
+  visit++
+  scene?.dispose(); scene = undefined
+  standing.hidden = true
+  for (const el of behind) el.inert = false
+  if (visited) globe?.settle(visited)
+  document.body.classList.remove('standing')
+  card.querySelector<HTMLElement>('.enter')?.focus()
+}
+$('leave').addEventListener('click', leaveStand)
 
 const filters = (): Filters => ({ q: q.value, field: (field.value || null) as Field | null, era: (era.value || null) as Era | null })
 let turning = 0
@@ -88,7 +148,7 @@ q.addEventListener('focus', refresh)
 q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && shown[0] && q.value.trim()) { q.blur(); openPerson(shown[0]) } })
 field.addEventListener('change', refresh)
 era.addEventListener('change', refresh)
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!card.hidden) closeCard(); else results.hidden = true } })
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!standing.hidden) leaveStand(); else if (!card.hidden) closeCard(); else results.hidden = true } })
 $('random').addEventListener('click', () => { const pool = shown.length ? shown : all; if (pool.length) openPerson(pool[Math.floor(Math.random() * pool.length)]) })
 home.addEventListener('click', () => { closeCard(); globe?.home() })
 const openFromHash = () => { const g = byId.get(location.hash.slice(1)); if (g) openPerson(g) }

@@ -9,14 +9,14 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<
 }
 
 const file = (name: string) => encodeURIComponent(name.replaceAll(' ', '_'))
-const photo = (name: string) => `https://commons.wikimedia.org/wiki/Special:FilePath/${file(name)}?width=500`
-const source = (name: string, label: string) => h('a', { href: `https://commons.wikimedia.org/wiki/File:${file(name)}`, target: '_blank', rel: 'noopener' }, label)
+export const photo = (name: string) => `https://commons.wikimedia.org/wiki/Special:FilePath/${file(name)}?width=500`
+export const source = (name: string, label: string) => h('a', { href: `https://commons.wikimedia.org/wiki/File:${file(name)}`, target: '_blank', rel: 'noopener' }, label)
 
 export const personRow = (g: Grave, onPick: (g: Grave) => void) =>
   h('li', {}, h('button', { type: 'button', className: 'row', onclick: () => onPick(g) },
     h('span', {}, g.name), h('small', {}, lifespan(g)), h('small', {}, [g.place, g.country].filter((x, i, a) => x && a.indexOf(x) === i).join(', '))))
 
-interface Actions { close(): void; pick(g: Grave): void; list(gs: Grave[]): void }
+interface Actions { close(): void; pick(g: Grave): void; list(gs: Grave[]): void; stand?(g: Grave): void }
 const closeButton = (a: Actions) => h('button', { type: 'button', className: 'close', ariaLabel: '닫기', onclick: a.close }, '×')
 
 export function personCard(g: Grave, neighbors: Grave[], a: Actions): Node[] {
@@ -41,6 +41,7 @@ export function personCard(g: Grave, neighbors: Grave[], a: Actions): Node[] {
     h('div', { className: 'epitaph' },
       h('h2', {}, g.name), h('p', { className: 'years' }, lifespan(g)), h('p', { className: 'jobs' }, g.jobs.join(', ') || FIELDS[g.field])),
     g.text && h('p', { className: 'text' }, g.text),
+    g.precision !== 'area' && a.stand && h('button', { type: 'button', className: 'enter', onclick: () => a.stand!(g) }, '무덤 앞에 서기'),
     grave,
     h('p', { className: 'where' },
       h('strong', {}, g.place), g.placeOriginal && h('small', {}, g.placeOriginal), g.country !== g.place && h('small', {}, g.country), h('small', {}, `${p.label}. ${g.note ?? p.note}`)),

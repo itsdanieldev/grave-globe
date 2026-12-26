@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>잠든 이들의 지구본</title>
   <meta name="description" content="지구본을 돌리며 유명 인물들의 무덤을 찾아가 보세요." />
-  <meta name="theme-color" content="#0b1526" />
+  <meta name="theme-color" content="#0c181d" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M6 30V14a10 10 0 0 1 20 0v16z' fill='%23d3d6d1'/><circle cx='16' cy='15' r='4' fill='%23e89a2c'/></svg>" />
 </head>
 <body>
@@ -28,6 +28,17 @@
   <ul class="legend" aria-label="빛의 뜻">
     <li><i class="exact"></i>정확한 위치</li><li><i class="site"></i>묘지 위치</li><li><i class="area"></i>도시만 알려짐</li>
   </ul>
+  <section id="stand" role="dialog" aria-modal="true" aria-labelledby="stand-name" hidden>
+    <div id="stand-view"></div>
+    <p class="wait">무덤으로 걸어가는 중</p>
+    <div class="stand-text"><h2 id="stand-name"></h2><p id="stand-place"></p><p id="stand-note"></p></div>
+    <figure id="real" hidden></figure>
+    <div class="stand-actions">
+      <p class="hint">끌어서 둘러보고, 스크롤하거나 두 손가락으로 다가가세요</p>
+      <a id="street" target="_blank" rel="noopener">구글 거리뷰로 보기</a>
+      <button id="leave" type="button">지도로 돌아가기</button>
+    </div>
+  </section>
   <div id="notice" role="alert" hidden></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
