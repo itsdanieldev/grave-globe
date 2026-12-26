@@ -102,6 +102,9 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.75 : 2))
   renderer.shadowMap.enabled = true
+  // 그림자를 만드는 것은 모두 움직이지 않으니 한 번만 계산한다.
+  renderer.shadowMap.autoUpdate = false
+  renderer.shadowMap.needsUpdate = true
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.25
@@ -449,13 +452,23 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     camera.fov = w < h ? 66 : 50
     camera.updateProjectionMatrix()
   }
-  const observer = new ResizeObserver(resize)
+  const observer = new ResizeObserver(() => { resize(); still = 0 })
   observer.observe(container); resize()
 
-  let last = start
+  // 느린 기기에서는 해상도를 낮춰 움직임을 지키고, 움직일 것이 없으면 다시 그리지 않는다.
+  let last = start, still = 0, frames = 0, spent = 0
   renderer.setAnimationLoop((now) => {
+    spent += now - last
+    if (++frames === 8) {
+      const ratio = renderer.getPixelRatio()
+      if (spent / frames > 38 && ratio > 0.6) { renderer.setPixelRatio(Math.max(0.6, ratio * 0.7)); still = 0 }
+      frames = spent = 0
+    }
     const dt = Math.min((now - last) / 1000, 0.1), ease = calm ? 1 : 1 - Math.exp(-dt * 7)
     last = now
+    const settled = Math.abs(wantDist - dist) + Math.abs(wantYaw - yaw) + Math.abs(wantPitch - pitch) < 1e-4
+    still = settled ? still + 1 : 0
+    if (calm && still > 3) return
     dist += (wantDist - dist) * ease; yaw += (wantYaw - yaw) * ease; pitch += (wantPitch - pitch) * ease
     // 위에서 내려와 눈높이에 선다.
     const t = arrive ? clamp((now - start) / arrive, 0, 1) : 1, e = 1 - (1 - t) ** 3
