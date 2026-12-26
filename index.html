@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>잠든 이들의 지구본</title>
+  <meta name="description" content="지구본을 돌리며 유명 인물들의 무덤을 찾아가 보세요." />
+  <meta name="theme-color" content="#0b1526" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M6 30V14a10 10 0 0 1 20 0v16z' fill='%23d3d6d1'/><circle cx='16' cy='15' r='4' fill='%23e89a2c'/></svg>" />
+</head>
+<body>
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <div id="map" aria-label="무덤 지구본"></div>
+  <header class="panel">
+    <h1>잠든 이들의 지구본</h1>
+    <div class="search">
+      <input id="q" type="search" placeholder="인물, 묘지, 나라 찾기" aria-label="인물, 묘지, 나라 찾기" autocomplete="off" />
+      <button id="random" type="button">아무 데나 가기</button>
+    </div>
+    <div class="filters">
+      <select id="field" aria-label="분야"><option value="">모든 분야</option></select>
+      <select id="era" aria-label="시대"><option value="">모든 시대</option></select>
+    </div>
+    <section id="results" hidden></section>
+  </header>
+  <aside id="card" tabindex="-1" aria-live="polite" hidden></aside>
+  <button id="home" type="button" hidden>지구본으로 돌아가기</button>
+  <ul class="legend" aria-label="빛의 뜻">
+    <li><i class="exact"></i>정확한 위치</li><li><i class="site"></i>묘지 위치</li><li><i class="area"></i>도시만 알려짐</li>
+  </ul>
+  <div id="notice" role="alert" hidden></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,1 +1,20 @@
-# grave-globe
+# 잠든 이들의 지구본
+
+지구본에서 묘지의 길까지 내려가며 유명 인물 약 1,100명의 무덤을 찾아보는 웹사이트.
+
+```bash
+npm install
+npm run dev      # 개발 서버
+npm test         # 테스트
+npm run build    # dist/ 에 정적 파일 생성. 아무 정적 호스팅에나 올리면 된다
+npm run data     # 위키데이터·위키백과에서 인물 자료를 다시 받는다 (소개 글은 요청 제한 때문에 오래 걸림)
+```
+
+## 자료를 고치려면
+- `scripts/corrections.mjs`: 제외할 인물, 잘못된 위치, 덧붙일 설명
+- `scripts/place-names.txt`: 묘지 이름의 한국어 번역
+- 고친 뒤 `npm run data`
+
+## 출처
+인물·위치: Wikidata (CC0). 소개 글: 한국어 위키백과 (CC BY-SA). 사진: Wikimedia Commons (파일별 라이선스, 카드에서 링크).
+지도: OpenFreeMap, OpenMapTiles, OpenStreetMap 기여자.

@@ -1,0 +1,23 @@
+{
+  "name": "grave-globe",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "data": "NODE_USE_ENV_PROXY=1 node scripts/collect.mjs && node scripts/build-data.mjs && NODE_USE_ENV_PROXY=1 node scripts/collect-texts.mjs && node scripts/build-data.mjs"
+  },
+  "dependencies": {
+    "@fontsource/gowun-batang": "^6.0.0",
+    "@fontsource/gowun-dodum": "^6.0.0",
+    "maplibre-gl": "^6.23.1"
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
