@@ -66,8 +66,11 @@ export function fieldOf(description, jobs) {
 export function intro(text, max = 170) {
   let s = text.split('\n').find((p) => p.trim().length > 20) ?? ''
   for (let prev; prev !== s;) { prev = s; s = s.replace(/\s*[(（][^()（）]*[)）]/g, '') }
+  // 원문에서 틀이 빠지며 괄호 한쪽만 남은 경우
+  s = s.replace(/\s*[(（][^()（）]*?[일년](?=[은는]\s)/g, '').replace(/^([^,()\d]*?)[,\s]+\d[^()（）]*[)）]/, '$1')
+  if (/[()（）]/.test(s)) return ''
   const sentences = s.replace(/\s+/g, ' ').trim().split(/(?<=[다요][.])\s+/)
   let out = ''
   for (const one of sentences) { if (out && (out + ' ' + one).length > max) break; out = out ? out + ' ' + one : one }
-  return out
+  return /[.다]$/.test(out) ? out : '' // 중간에 잘린 원문은 쓰지 않는다
 }
