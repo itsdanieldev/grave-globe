@@ -21,3 +21,6 @@ npm run data     # 위키데이터·위키백과에서 인물 자료를 다시 �
 ## 출처
 인물·위치: Wikidata (CC0). 소개 글: 한국어 위키백과 (CC BY-SA). 사진: Wikimedia Commons (파일별 라이선스, 카드에서 링크).
 지형: Tilezen Joerd, Natural Earth. 지도: OpenFreeMap, OpenMapTiles, OpenStreetMap 기여자.
+
+## 배포 설정
+GitHub Pages 의 Source 는 반드시 "GitHub Actions" 로 둔다. 브랜치 배포로 두면 빌드하지 않은 원본이 완성본을 덮어써 사이트가 빈 화면이 된다.
