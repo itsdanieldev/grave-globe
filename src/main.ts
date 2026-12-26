@@ -159,12 +159,18 @@ try {
     const gs = ids.flatMap((id) => byId.get(id) ?? [])
     if (gs.length === 1) openPerson(gs[0]); else if (gs.length) openGroup(gs)
   }, (z) => { home.hidden = z < HOME.zoom + 1.5 })
+  const failed = '지도를 다 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'
   let warned = false
   globe.map.on('error', (e) => {
     console.warn(e.error)
-    if (!warned && !globe!.map.areTilesLoaded()) { warned = true; tell('지도를 다 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.') }
+    if (!warned && !globe!.map.areTilesLoaded()) { warned = true; tell(failed) }
   })
-  globe.map.on('idle', () => { if (warned) { notice.hidden = true; warned = false } })
+  // 지도 조각이 실제로 다시 들어왔을 때만 안내를 거둔다. 다른 안내는 건드리지 않는다.
+  globe.map.on('sourcedata', (e) => {
+    if (!warned || e.sourceId !== 'omt' || !e.tile || e.tile.state !== 'loaded') return
+    warned = false
+    if (notice.textContent === failed) notice.hidden = true
+  })
 } catch (e) {
   console.error(e)
   tell('이 브라우저에서는 지구본을 그릴 수 없어요. 검색으로 인물을 찾아볼 수는 있어요.')
