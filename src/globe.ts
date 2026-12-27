@@ -2,12 +2,30 @@ import * as maplibregl from 'maplibre-gl'
 import type { GeoJSONSource, LngLatLike } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { clouds } from './clouds'
 import { groupByPlace } from './filters'
-import { duskStyle } from './map-style'
+import { storyStyle } from './map-style'
 import { EMPTY, toLocal, type Polygon, type Pt, type Surroundings } from './surroundings'
 import type { Grave } from './types'
 
 maplibregl.setWorkerUrl(workerUrl)
+
+/** 지도 요청이 끊기면 잠시 뒤 다시 받는다. 없는 조각(4xx)은 다시 묻지 않는다. */
+maplibregl.addProtocol('again', async ({ url, type, headers }, { signal }) => {
+  for (let n = 0; ; n++) {
+    let status = 0
+    try {
+      const res = await fetch(url.slice('again://'.length), { signal, headers })
+      if (res.ok) return { data: type === 'json' ? await res.json() : await res.arrayBuffer(), cacheControl: res.headers.get('cache-control'), expires: res.headers.get('expires') }
+      status = res.status
+      throw new Error(`${res.status} ${url}`)
+    } catch (e) {
+      if (signal.aborted || n === 2 || (status >= 400 && status < 500 && status !== 429)) throw Object.assign(e as Error, { status })
+    }
+    await new Promise((r) => setTimeout(r, 400 * 3 ** n + Math.random() * 300))
+    signal.throwIfAborted()
+  }
+})
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const narrow = matchMedia('(max-width: 760px)')
@@ -34,13 +52,14 @@ export class Globe {
 
   constructor(container: HTMLElement, private onPick: (ids: string[]) => void, onZoom: (z: number) => void) {
     this.map = new maplibregl.Map({
-      container, style: duskStyle, ...HOME, maxZoom: 19.5, maxPitch: 65, attributionControl: false, localIdeographFontFamily: "'Pretendard Variable', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif",
+      transformRequest: (url) => ({ url: url.startsWith('https://') ? 'again://' + url : url }),
+      container, style: storyStyle, ...HOME, maxZoom: 19.5, maxPitch: 65, attributionControl: false, localIdeographFontFamily: "'Pretendard Variable', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif",
     })
     this.map.addControl(new maplibregl.AttributionControl({ compact: narrow.matches, customAttribution: '인물 정보: Wikidata, 위키백과' }), 'bottom-right')
     // 좁은 화면에서는 출처를 접어 두고 버튼으로 펼친다.
-    this.map.once('idle', () => { if (narrow.matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show') })
+    this.map.once('load', () => { if (narrow.matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show') })
     this.map.on('zoom', () => onZoom(this.map.getZoom()))
-    this.map.on('style.load', () => { this.addGraves(); this.mark(this.chosen); this.spin() })
+    this.map.on('style.load', () => { this.addGraves(); this.addScenery(); this.mark(this.chosen); this.spin() })
     const stop = () => this.stopSpin()
     for (const e of ['mousedown', 'touchstart', 'wheel', 'keydown'] as const) container.addEventListener(e, stop, { passive: true })
   }
@@ -60,6 +79,18 @@ export class Globe {
   }
   stopSpin() { this.spinning = false }
 
+  private addScenery() {
+    const m = this.map
+    m.addLayer(clouds(calm.matches), 'chosen')
+    // 나무는 무거우니 처음 가까이 갈 때 불러온다.
+    const near = async () => {
+      if (m.getZoom() < 13.5) return
+      m.off('zoom', near)
+      try { const { groves } = await import('./groves'); if (!m.getLayer('groves')) m.addLayer(groves((at, reach) => this.read(at, reach)), 'road-name') } catch (e) { console.warn(e) }
+    }
+    m.on('zoom', near); near()
+  }
+
   private addGraves() {
     const m = this.map
     m.addSource('graves', {
@@ -69,19 +100,19 @@ export class Globe {
     const single: any = ['!', ['has', 'point_count']]
     const by = (exact: any, site: any, area: any): any => ['match', ['get', 'precision'], 'exact', exact, 'site', site, area]
     m.addSource('chosen', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    m.addLayer({ id: 'chosen', type: 'circle', source: 'chosen', paint: { 'circle-radius': 15, 'circle-color': 'rgba(255,199,101,0.18)', 'circle-stroke-width': 2.5, 'circle-stroke-color': '#fff3d6' } })
+    m.addLayer({ id: 'chosen', type: 'circle', source: 'chosen', paint: { 'circle-radius': 15, 'circle-color': 'rgba(255,199,101,0.18)', 'circle-stroke-width': 2.5, 'circle-stroke-color': '#e8702f' } })
     m.addLayer({ id: 'glow', type: 'circle', source: 'graves', paint: {
       'circle-color': '#ffb04d', 'circle-blur': 1, 'circle-opacity': ['case', single, by(0.75, 0.45, 0), 0.5],
       'circle-radius': ['case', single, 17, ['interpolate', ['linear'], ['get', 'people'], 2, 24, 200, 52]] } })
     m.addLayer({ id: 'cluster', type: 'circle', source: 'graves', filter: ['has', 'point_count'], paint: {
-      'circle-color': '#f4c27a', 'circle-stroke-width': 3, 'circle-stroke-color': 'rgba(244,194,122,0.28)', 'circle-radius': ['interpolate', ['linear'], ['get', 'people'], 2, 11, 50, 16, 250, 22] } })
+      'circle-color': '#fff1c9', 'circle-stroke-width': 3, 'circle-stroke-color': '#f39a3d', 'circle-radius': ['interpolate', ['linear'], ['get', 'people'], 2, 11, 50, 16, 250, 22] } })
     m.addLayer({ id: 'cluster-n', type: 'symbol', source: 'graves', filter: ['has', 'point_count'],
       layout: { 'text-field': ['to-string', ['get', 'people']], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true }, paint: { 'text-color': '#2b1d04' } })
     m.addLayer({ id: 'grave', type: 'circle', source: 'graves', filter: single, paint: {
-      'circle-radius': 6, 'circle-color': by('#fff6e0', '#d97a2e', '#1c3a44'), 'circle-stroke-width': 2, 'circle-stroke-color': by('#f4a94c', '#fbe0b4', '#bcd6dc') } })
+      'circle-radius': 6, 'circle-color': by('#fff6d8', '#e8702f', '#2f6f8a'), 'circle-stroke-width': 2, 'circle-stroke-color': by('#f08a24', '#fff3d6', '#eef8f8') } })
     m.addLayer({ id: 'grave-name', type: 'symbol', source: 'graves', filter: single, minzoom: 3,
       layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-max-width': 10, 'symbol-sort-key': ['-', 0, ['get', 'links']] },
-      paint: { 'text-color': '#fff0d0', 'text-halo-color': 'rgba(14,24,28,0.92)', 'text-halo-width': 1.7, 'text-halo-blur': 0.4 } })
+      paint: { 'text-color': '#4a2c14', 'text-halo-color': '#fff6dc', 'text-halo-width': 2, 'text-halo-blur': 0.4 } })
 
     // 손가락으로도 누르기 쉽게 주변까지 살핀다.
     const near = (p: maplibregl.Point, r: number) =>
@@ -134,10 +165,16 @@ export class Globe {
 
   /** 무덤 둘레 300m 의 실제 건물·길·녹지를 미터 좌표로 가져온다. 화면이 가려진 동안 부르고, 끝나면 settle 로 되돌린다. */
   async surroundings(g: Grave): Promise<Surroundings> {
-    const m = this.map, at = [g.lng, g.lat], reach = 300
+    const m = this.map
     m.stop()
     m.jumpTo({ center: [g.lng, g.lat], zoom: 15, pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } })
     await new Promise<void>((done) => { const t = setTimeout(done, 6000); m.once('idle', () => { clearTimeout(t); done() }) })
+    return this.read([g.lng, g.lat], 300)
+  }
+
+  /** 지금 불러와 있는 지도 조각에서 한 지점 둘레의 모양을 읽는다. */
+  private read(at: number[], reach: number): Surroundings {
+    const m = this.map
     const out: Surroundings = { ...EMPTY, buildings: [], paths: [], cemetery: [], green: [], water: [] }
     const read = (layer: string) => m.querySourceFeatures('omt', { sourceLayer: layer })
     const close = (line: Pt[]) => {

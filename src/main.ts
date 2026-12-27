@@ -163,7 +163,7 @@ try {
   let warned = false
   globe.map.on('error', (e) => {
     console.warn(e.error)
-    if (!warned && !globe!.map.areTilesLoaded()) { warned = true; tell(failed) }
+    if (!warned && (e as { sourceId?: string }).sourceId === 'omt') { warned = true; tell(failed) }
   })
   // 지도 조각이 실제로 다시 들어왔을 때만 안내를 거둔다. 다른 안내는 건드리지 않는다.
   globe.map.on('sourcedata', (e) => {
