@@ -15,6 +15,22 @@ const value = (e, p) => e.claims[p]?.[0]?.mainsnak.datavalue.value
 const placeNames = Object.fromEntries((await readFile(new URL('place-names.txt', import.meta.url), 'utf8')).trim().split('\n').map((l) => l.split('=')))
 const hasKorean = (s) => /[가-힣]/.test(s)
 const applied = new Set()
+const addresses = JSON.parse(await readFile(new URL('../.cache/addresses.json', import.meta.url), 'utf8').catch(() => '{}'))
+/** 한국·중국·일본은 큰 곳부터, 다른 나라는 작은 곳부터 적는다. */
+function address(lat, lng, precision, country) {
+  const a = addresses[`${lat},${lng}`]?.address
+  if (!a) return undefined
+  const first = (...k) => a[k.find((x) => a[x])]
+  // 여러 문자로 겹쳐 적은 이름은 읽을 수 있는 첫 부분만 남긴다.
+  for (const k in a) a[k] = a[k].match(/^[ -\u024f]+(?= [\u0600-\u06ff\u2d30-\u2d7f])/)?.[0] ?? a[k]
+  const parts = [
+    ...(precision === 'area' ? [] : [[a.road, a.house_number].filter(Boolean).join(' '), first('suburb', 'neighbourhood', 'quarter', 'hamlet', 'city_block')]),
+    a.city && precision !== 'area' ? a.village : undefined, first('city', 'town', 'village', 'municipality', 'borough'), first('city') || !a.county ? undefined : a.county, first('state', 'province', 'region')]
+  const big = ['kr', 'kp', 'jp', 'cn', 'tw'].includes(a.country_code)
+  const list = [...new Set(parts.filter(Boolean))]
+  if (big) { const road = precision !== 'area' && a.road ? list.shift() : ''; return [country, ...list.reverse(), road, precision !== 'area' && a.postcode ? `(${a.postcode})` : ''].filter(Boolean).join(' ') }
+  return [...list, precision !== 'area' && a.postcode, country].filter(Boolean).join(', ')
+}
 const placeByEn = (en) => Object.keys(raw.places).find((id) => labelEn(raw.places[id]) === en)
 
 const korea = new Set(raw.korea)
@@ -48,6 +64,7 @@ const graves = Object.entries(raw.people).flatMap(([id, e]) => {
 }).sort((a, b) => b.links - a.links)
 
 const out = graves.filter((g, i) => i < WORLD_LIMIT || korea.has(g.id))
+for (const g of out) g.address = address(g.lat, g.lng, g.precision, g.country)
 await mkdir(new URL('../public/data/', import.meta.url), { recursive: true })
 await writeFile(new URL('../public/data/graves.json', import.meta.url), '[\n' + out.map((g) => JSON.stringify(g)).join(',\n') + '\n]\n')
 for (const n of Object.keys({ ...EXCLUDE, ...MOVE, ...NOTES, ...REPLACE })) if (!applied.has(n)) console.warn('적용되지 않은 교정:', n)

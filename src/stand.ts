@@ -5,7 +5,7 @@ import { toonMaterial, treeShapes } from './toon'
 import type { Grave } from './types'
 
 export interface Neighbor { grave: Grave; at: Pt }
-interface Options { grave: Grave; around: Surroundings; neighbors: Neighbor[]; calm: boolean; onVisit(g: Grave): void }
+interface Options { grave: Grave; around: Surroundings; neighbors: Neighbor[]; calm: boolean; onVisit(g: Grave): void; onTurn(deg: number): void }
 
 const EYE = 1.62
 const FAMILY = "'Hahmlet Variable', 'AppleMyungjo', 'Batang', serif"
@@ -92,7 +92,7 @@ const slab = (w: number, h: number, d: number, arched: boolean) => {
   return g
 }
 
-export async function stand(container: HTMLElement, { grave, around, neighbors, calm, onVisit }: Options) {
+export async function stand(container: HTMLElement, { grave, around, neighbors, calm, onVisit, onTurn }: Options) {
   await Promise.race([Promise.all([400, 700].map((w) => document.fonts.load(`${w} 80px 'Hahmlet Variable'`, grave.name + '0123456789 –기원전'))), new Promise((r) => setTimeout(r, 2500))])
   const rnd = randomFor(grave.id)
   const small = Math.min(innerWidth, innerHeight) < 600
@@ -117,7 +117,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   const near = nearestOnLines([0, 0], around.paths)
   const facing = outdoors && near && near.distance > 0.5 && near.distance < 60 ? Math.atan2(near.point[0], near.point[1]) : 0
   const front: Pt = [Math.sin(facing), Math.cos(facing)]
-  const range = kind === 'mound' ? { start: 9.5, min: 4.6, max: 18 } : kind === 'indoor' ? { start: 5.2, min: 2.2, max: 8 } : { start: 3.7, min: 1.7, max: 14 }
+  const range = kind === 'mound' ? { start: 9.5, min: 5.6, max: 15 } : kind === 'indoor' ? { start: 5.2, min: 2.2, max: 8 } : { start: 3.7, min: 1.7, max: 11 }
 
   const rock = speckle(512, [206, 203, 190], 26, rnd, 60, 7)
   const stoneMat = toonMaterial({ map: rock, color: 0xf4f1e6 })
@@ -162,6 +162,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     mat.customProgramCacheKey = () => 'sway' + amount
     return mat
   }
+  const solid: Polygon2[] = []
   if (outdoors) buildOutdoors(); else buildIndoors()
 
   if (kind === 'stone') {
@@ -256,7 +257,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     flat(around.water, 0.03, toonMaterial({ color: 0x4d9fae }))
 
     const clear = kind === 'mound' ? 7.5 : 2.6
-    const lane = (x: number, z: number) => { const f = x * front[0] + z * front[1], s = Math.abs(x * front[1] - z * front[0]); return f > -clear * 0.9 && f < range.max && s < clear }
+    const lane = (x: number, z: number) => { const f = x * front[0] + z * front[1], s = Math.abs(x * front[1] - z * front[0]); return Math.hypot(x, z) < (kind === 'mound' ? 9 : 4.8) || f > -clear * 0.9 && f < range.max && s < clear }
     const gravel = speckle(512, [226, 211, 172], 24, rnd, 60, 14)
     gravel.repeat.set(0.4, 0.4)
     const pave = toonMaterial({ map: gravel })
@@ -279,6 +280,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     for (const b of around.buildings) {
       if (inside([0, 0], b.rings) || inside(eye, b.rings) || b.rings[0].some(([x, z]) => lane(x, z))) continue
       const geo = new THREE.ExtrudeGeometry(shapeOf(b.rings), { depth: b.height, bevelEnabled: false })
+      if (b.rings[0].some(([x, z]) => Math.hypot(x, z) < 40)) solid.push(b.rings)
       const m = new THREE.Mesh(geo, [roofs[Math.floor(rnd() * 5)], walls[Math.floor(rnd() * 5)][b.height > 6.5 ? 0 : 1]])
       m.rotation.x = -Math.PI / 2
       scene.add(m)
@@ -323,7 +325,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     const groves = [...around.green, ...around.cemetery]
     const oaks: Parameters<typeof scatter>[2] = [], pines: Parameters<typeof scatter>[2] = []
     for (let i = 0; i < 900 && oaks.length + pines.length < (small ? 90 : 150); i++) {
-      const a = rnd() * 6.283, d = 13 + rnd() ** 1.4 * 190, x = Math.cos(a) * d, z = Math.sin(a) * d
+      const a = rnd() * 6.283, d = range.max + 4 + rnd() ** 1.4 * 190, x = Math.cos(a) * d, z = Math.sin(a) * d
       if (groves.length ? !groves.some((g) => inside([x, z], g)) : rnd() > 0.12) continue
       if (blocked(x, z, 2.6)) continue
       ;(rnd() < 0.62 ? oaks : pines).push({ x, z, turn: rnd() * 6, sx: 0.8 + rnd() * 0.6, sy: 0.8 + rnd() * 0.7, tint: 0.86 + rnd() * 0.2 })
@@ -421,12 +423,24 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
 
   // 시선과 걸음
   const level = kind === 'indoor' ? 0.95 : kind === 'mound' ? 1.45 : 0.98
-  const lookDown = () => -Math.atan2(EYE - level, dist)
-  let dist = range.start, wantDist = dist, yaw = facing, wantYaw = yaw, pitch = lookDown(), wantPitch = pitch
+  // 무덤을 가운데 두고 돈다. turn 은 정면에서 돌아간 각도, rise 는 올려다보고 내려다보는 각도.
+  const pivot: Pt = kind === 'mound' ? [-front[0] * 1.2, -front[1] * 1.2] : [0, 0]
+  const eyeRise = Math.asin((EYE - level) / range.start)
+  let dist = range.start, wantDist = dist, turn = 0, wantTurn = 0, rise = eyeRise, wantRise = rise
+  const orbit = (right: number, up: number) => { wantTurn += right; wantRise = clamp(wantRise + up, -0.16, 1.2) }
+  const reset = () => { wantTurn = 0; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); wantRise = eyeRise; wantDist = range.start }
+  /** 벽이나 건물에 부딪히면 무덤 쪽으로 다가선다. */
+  function place(d: number, a: number, up: number) {
+    for (; ; d -= 0.15) {
+      const flat = d * Math.cos(up), x = pivot[0] + Math.sin(facing + a) * flat, z = pivot[1] + Math.cos(facing + a) * flat
+      const wall = outdoors ? solid.some((r) => inside([x, z], r)) : Math.abs(Math.sin(a) * flat) > 4.4 || Math.cos(a) * flat < -4.5
+      if (!wall || d <= 1.5) return { x, z, y: Math.max(0.3, level + d * Math.sin(up)) }
+    }
+  }
   const start = performance.now(), arrive = calm ? 0 : 2600
   const el = renderer.domElement
   el.tabIndex = 0
-  el.setAttribute('aria-label', `${grave.name}의 무덤 앞. 화살표 왼쪽과 오른쪽으로 둘러보고 위와 아래로 다가가거나 물러납니다.`)
+  el.setAttribute('aria-label', `${grave.name}의 무덤 앞. 화살표 왼쪽과 오른쪽으로 무덤을 돌고, 위와 아래로 다가가거나 물러나며, Shift 와 함께 누르면 보는 높이가 바뀝니다.`)
   const pointers = new Map<number, { x: number; y: number }>()
   let moved = 0, pinch = 0
   const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n))
@@ -441,7 +455,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
       const [a, b] = [...pointers.values()], gap = Math.hypot(a.x - b.x, a.y - b.y)
       if (pinch) step((pinch - gap) * 0.02)
       pinch = gap
-    } else { const k = (camera.fov * Math.PI) / 180 / el.clientHeight; wantYaw += dx * k; wantPitch = clamp(wantPitch + dy * k, -1.2, 1.2) }
+    } else orbit(-dx * 0.0065, dy * 0.005)
   })
   const lift = (e: PointerEvent) => {
     pointers.delete(e.pointerId); pinch = 0
@@ -454,7 +468,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   el.addEventListener('pointerup', lift); el.addEventListener('pointercancel', lift)
   el.addEventListener('wheel', (e) => { e.preventDefault(); step(clamp(e.deltaY, -90, 90) * 0.009) }, { passive: false })
   el.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowLeft') wantYaw += 0.16; else if (e.key === 'ArrowRight') wantYaw -= 0.16; else if (e.key === 'ArrowUp') step(-0.6); else if (e.key === 'ArrowDown') step(0.6); else return
+    if (e.key === 'ArrowLeft') orbit(-0.2, 0); else if (e.key === 'ArrowRight') orbit(0.2, 0); else if (e.shiftKey && e.key === 'ArrowUp') orbit(0, 0.14); else if (e.shiftKey && e.key === 'ArrowDown') orbit(0, -0.14); else if (e.key === 'ArrowUp') step(-0.6); else if (e.key === 'ArrowDown') step(0.6); else return
     e.preventDefault()
   })
 
@@ -479,15 +493,16 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     }
     const dt = Math.min((now - last) / 1000, 0.1), ease = calm ? 1 : 1 - Math.exp(-dt * 7)
     last = now
-    const settled = Math.abs(wantDist - dist) + Math.abs(wantYaw - yaw) + Math.abs(wantPitch - pitch) < 1e-4
+    const settled = Math.abs(wantDist - dist) + Math.abs(wantTurn - turn) + Math.abs(wantRise - rise) < 1e-4
     still = settled ? still + 1 : 0
     if (calm && still > 3) return
-    dist += (wantDist - dist) * ease; yaw += (wantYaw - yaw) * ease; pitch += (wantPitch - pitch) * ease
+    dist += (wantDist - dist) * ease; turn += (wantTurn - turn) * ease; rise += (wantRise - rise) * ease
     // 위에서 내려와 눈높이에 선다.
     const t = arrive ? clamp((now - start) / arrive, 0, 1) : 1, e = 1 - (1 - t) ** 3
-    const back = dist + (1 - e) * (outdoors ? 9 : 4), height = EYE + (1 - e) * (outdoors ? 7 : 1.6)
-    camera.position.set(front[0] * back, height, front[1] * back)
-    camera.rotation.set(t < 1 ? -Math.atan2(height - level, back) * (1 - e) + pitch * e : pitch, yaw, 0)
+    const at = place(dist + (1 - e) * (outdoors ? 9 : 2.5), turn, rise)
+    camera.position.set(at.x, at.y + (1 - e) * (outdoors ? 6 : 1.4), at.z)
+    camera.lookAt(pivot[0], level, pivot[1])
+    onTurn((turn * 180) / Math.PI)
     if (!calm) time.value = (now - start) / 1000
     for (const f of flames) {
       const k = calm ? 1 : 0.86 + 0.1 * Math.sin(now * 0.011 + f.seed) + 0.07 * Math.sin(now * 0.027 + f.seed * 2)
@@ -500,7 +515,9 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   el.focus({ preventScroll: true })
 
   return {
-    kind,
+    kind, reset,
+    /** 오른쪽과 위로 몇 도 돌아가 본다. */
+    orbit: (right: number, up: number) => orbit((right * Math.PI) / 180, (up * Math.PI) / 180),
     dispose() {
       renderer.setAnimationLoop(null); observer.disconnect()
       scene.traverse((o) => {

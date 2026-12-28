@@ -17,6 +17,8 @@ export interface Grave {
   /** 오해하기 쉬운 곳에 대한 설명 */
   note?: string
   country: string
+  /** 좌표에서 가장 가까운 주소. 도시만 알려진 곳은 도시까지. */
+  address?: string
   lng: number
   lat: number
   precision: Precision

@@ -44,7 +44,7 @@ export function personCard(g: Grave, neighbors: Grave[], a: Actions): Node[] {
     g.precision !== 'area' && a.stand && h('button', { type: 'button', className: 'enter', onclick: () => a.stand!(g) }, '무덤 앞에 서기'),
     grave,
     h('p', { className: 'where' },
-      h('strong', {}, g.place), g.placeOriginal && h('small', {}, g.placeOriginal), g.country !== g.place && h('small', {}, g.country), h('small', {}, `${p.label}. ${g.note ?? p.note}`)),
+      h('strong', {}, g.place), g.placeOriginal && h('small', {}, g.placeOriginal), h('span', { className: 'address' }, g.address ?? g.country), h('small', {}, `${p.label}. ${g.note ?? p.note}`)),
     h('div', { className: 'links' },
       h('a', { href: g.wiki, target: '_blank', rel: 'noopener' }, g.wiki.includes('wikidata') ? '위키데이터에서 보기' : g.wiki.includes('//en.') ? '영어 위키백과 읽기' : '위키백과 읽기'),
       g.precision !== 'area' && h('a', { href: `https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lng}`, target: '_blank', rel: 'noopener' }, '길찾기')),

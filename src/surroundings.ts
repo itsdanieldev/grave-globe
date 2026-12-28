@@ -3,13 +3,21 @@ import type { Grave } from './types'
 /** 무덤을 원점으로 한 미터 좌표. x 는 동쪽, z 는 남쪽. */
 export type Pt = [number, number]
 export type Polygon = Pt[][]
-export interface Path { line: Pt[]; width: number }
+/** cls: 1 동네 길 … 4 큰길, 5 진입로, 6 농로, 7 보행로, 8 계단 */
+export interface Path { line: Pt[]; width: number; cls?: number; lanes?: number; oneway?: boolean }
+/** style 은 외벽 종류, color 와 roof 는 실제 색(-1 은 모름), shape 는 지붕 모양(-1 은 모름, 0 평평, 1 박공, 2 뾰족, 3 둥근) */
+export interface Building { rings: Polygon; height: number; base?: number; style?: number; color?: number; roof?: number; shape?: number; rise?: number }
 export interface Surroundings {
-  buildings: { rings: Polygon; height: number }[]
+  buildings: Building[]
   paths: Path[]
   cemetery: Polygon[]
   green: Polygon[]
   water: Polygon[]
+  trees?: Pt[]
+  stones?: Pt[]
+  crossings?: Pt[]
+  /** kind: 0 담, 1 산울타리, 2 울타리, 3 성벽 */
+  walls?: { kind: number; height: number; line: Pt[] }[]
 }
 export const EMPTY: Surroundings = { buildings: [], paths: [], cemetery: [], green: [], water: [] }
 

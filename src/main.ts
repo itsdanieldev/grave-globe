@@ -1,6 +1,7 @@
 import '@fontsource-variable/hahmlet/index.css'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './style.css'
+import { dial } from './dial'
 import { groupCard, h, personCard, personRow, photo, source } from './card'
 import { applyFilters, ERAS, type Era, type Filters } from './filters'
 import { FIELDS } from './format'
@@ -64,10 +65,12 @@ function closeCard() {
 
 // 무덤 앞에 서기
 const standing = $('stand')
-let scene: { dispose(): void } | undefined
+let scene: { dispose(): void; orbit(right: number, up: number): void; reset(): void } | undefined
+const standDial = dial({ name: '무덤을 보는 각도', by: (r, u) => scene?.orbit(r, u), reset: () => scene?.reset() })
+$('stand-angle').append(standDial.el)
 let visit = 0
 let visited: Grave | undefined
-const behind = [$('map'), card, ...document.querySelectorAll<HTMLElement>('.panel, #home')]
+const behind = [$('map'), card, ...document.querySelectorAll<HTMLElement>('.panel, #home, #angle')]
 async function openStand(g: Grave) {
   const mine = ++visit
   visited = g
@@ -97,7 +100,7 @@ async function openStand(g: Grave) {
       .map((x) => ({ grave: x, at: toLocal([x.lng, x.lat], [g.lng, g.lat]) }))
       .filter(({ at }) => { const d = Math.hypot(...at), k = at.map(Math.round).join(); return d > 6 && d < 350 && !seen.has(k) && seen.add(k) })
       .sort((a, b) => Math.hypot(...a.at) - Math.hypot(...b.at)).slice(0, 8)
-    const made = await stand($('stand-view'), { grave: g, around, neighbors, calm, onVisit: (n) => { openPerson(n); openStand(n) } })
+    const made = await stand($('stand-view'), { grave: g, around, neighbors, calm, onTurn: (deg) => standDial.point(deg), onVisit: (n) => { openPerson(n); openStand(n) } })
     if (mine !== visit) return made.dispose()
     scene = made
     $('stand-note').textContent = (made.kind === 'indoor' ? '건물 안의 모습은 상상해 그렸어요.' : '둘레의 길과 건물은 실제 지도에서 가져왔고, 무덤과 나무의 모습은 상상해 그렸어요.')
@@ -159,6 +162,10 @@ try {
     const gs = ids.flatMap((id) => byId.get(id) ?? [])
     if (gs.length === 1) openPerson(gs[0]); else if (gs.length) openGroup(gs)
   }, (z) => { home.hidden = z < HOME.zoom + 1.5 })
+  const mapDial = dial({ name: '지도 각도', by: (r, u) => globe!.tilt(r, u), reset: () => globe!.level() })
+  $('angle').append(mapDial.el)
+  $('angle').hidden = false
+  globe.map.on('rotate', () => mapDial.point(-globe!.map.getBearing()))
   const failed = '지도를 다 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.'
   let warned = false
   globe.map.on('error', (e) => {

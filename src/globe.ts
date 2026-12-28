@@ -3,8 +3,9 @@ import type { GeoJSONSource, LngLatLike } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { clouds } from './clouds'
+import { covers, gather, loadAreas, roadLines } from './areas'
 import { groupByPlace } from './filters'
-import { storyStyle } from './map-style'
+import { storyStyle, wide } from './map-style'
 import { EMPTY, toLocal, type Polygon, type Pt, type Surroundings } from './surroundings'
 import type { Grave } from './types'
 
@@ -49,17 +50,18 @@ export class Globe {
   private spinning = !calm.matches
   private graves: Grave[] = []
   private chosen: Grave | null = null
+  private bearing = 0
 
   constructor(container: HTMLElement, private onPick: (ids: string[]) => void, onZoom: (z: number) => void) {
     this.map = new maplibregl.Map({
       transformRequest: (url) => ({ url: url.startsWith('https://') ? 'again://' + url : url }),
-      container, style: storyStyle, ...HOME, maxZoom: 19.5, maxPitch: 65, attributionControl: false, localIdeographFontFamily: "'Pretendard Variable', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif",
+      container, style: storyStyle, ...HOME, maxZoom: 19.5, maxPitch: 70, attributionControl: false, localIdeographFontFamily: "'Pretendard Variable', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif",
     })
     this.map.addControl(new maplibregl.AttributionControl({ compact: narrow.matches, customAttribution: '인물 정보: Wikidata, 위키백과' }), 'bottom-right')
     // 좁은 화면에서는 출처를 접어 두고 버튼으로 펼친다.
     this.map.once('load', () => { if (narrow.matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show') })
     this.map.on('zoom', () => onZoom(this.map.getZoom()))
-    this.map.on('style.load', () => { this.addGraves(); this.addScenery(); this.mark(this.chosen); this.spin() })
+    this.map.on('style.load', () => { this.addPlates(); this.addGraves(); this.addRoads(); this.addScenery(); this.mark(this.chosen); this.spin() })
     const stop = () => this.stopSpin()
     for (const e of ['mousedown', 'touchstart', 'wheel', 'keydown'] as const) container.addEventListener(e, stop, { passive: true })
   }
@@ -86,9 +88,55 @@ export class Globe {
     const near = async () => {
       if (m.getZoom() < 13.5) return
       m.off('zoom', near)
-      try { const { groves } = await import('./groves'); if (!m.getLayer('groves')) m.addLayer(groves((at, reach) => this.read(at, reach)), 'road-name') } catch (e) { console.warn(e) }
+      try {
+        const { town } = await import('./town')
+        if (m.getLayer('houses')) return
+        const layer = town((at, reach) => this.read(at, reach))
+        m.addLayer(layer, 'road-name')
+        this.onArea = () => layer.refresh()
+      } catch (e) { console.warn(e) }
     }
+    const fetchNear = () => { if (m.getZoom() >= 14) this.detail(m.getCenter().toArray(), 900) }
+    m.on('moveend', fetchNear); fetchNear()
     m.on('zoom', near); near()
+  }
+
+  private onArea = () => {}
+  /** 무덤 둘레의 자세한 원본을 불러온다. 못 받으면 기본 지도로 그린다. */
+  private async detail(at: number[], reach: number) {
+    try {
+      if (!(await loadAreas(at, reach))) return
+      this.map.getSource<GeoJSONSource>('streets')?.setData(roadLines())
+      this.onArea()
+    } catch (e) { console.warn(e) }
+  }
+
+  /** 이름표의 바탕이 되는 둥근 네모 */
+  private addPlates() {
+    for (const [id, fill, edge] of [['plate', '#fffefa', 'rgba(60,60,50,.28)'], ['plate-blue', '#24507e', 'rgba(20,40,70,.5)']]) {
+      const c = document.createElement('canvas'), g = c.getContext('2d')!
+      c.width = c.height = 32
+      g.fillStyle = fill; g.strokeStyle = edge; g.lineWidth = 2; g.beginPath(); g.roundRect(2, 2, 28, 28, 7); g.fill(); g.stroke()
+      if (!this.map.hasImage(id)) this.map.addImage(id, g.getImageData(0, 0, 32, 32), { pixelRatio: 2, stretchX: [[12, 20]], stretchY: [[12, 20]], content: [4, 4, 28, 28] })
+    }
+  }
+
+  /** 원본의 실제 너비와 차로 수로 길을 다시 그린다. */
+  private addRoads() {
+    const m = this.map
+    m.addSource('streets', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.1 })
+    const w: any = ['get', 'wide'], car: any = ['<=', ['get', 'cls'], 5], layout: any = { 'line-cap': 'round', 'line-join': 'round' }
+    const add = (id: string, filter: any, paint: any, lay: any = layout, minzoom = 14) => m.addLayer({ id, type: 'line', source: 'streets', minzoom, filter, layout: lay, paint }, 'building')
+    add('walk', ['>', ['get', 'cls'], 5], { 'line-color': ['match', ['get', 'cls'], 8, '#b9b19c', '#cbc4ae'], 'line-width': wide(w) }, layout, 15)
+    add('street-kerb', car, { 'line-color': '#c3bda9', 'line-width': wide(['+', w, 26]) })
+    add('street', car, { 'line-color': ['match', ['get', 'cls'], 5, '#9a9c98', '#8b8e8d'], 'line-width': wide(w) })
+    const flat = { 'line-join': 'round' }
+    // 차로 사이 흰 점선. 가운데에서 짝을 지어 바깥으로 나간다.
+    for (const lanes of [2, 3, 4, 5, 6, 7, 8]) for (let i = 1; i < lanes; i++) {
+      const off = i - lanes / 2
+      add(`lane-${lanes}-${i}`, ['all', ['==', ['get', 'lanes'], lanes], ['<=', ['get', 'cls'], 4], ...(off === 0 ? [['!', ['get', 'two']]] : [])], { 'line-color': '#eeece2', 'line-width': wide(1.9), 'line-offset': wide(['*', ['get', 'lane'], off]), 'line-dasharray': [16, 22], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.8, 0, 16.5, 0.85] }, flat, 15.8)
+    }
+    add('street-center', ['all', ['get', 'two'], ['>=', ['get', 'lanes'], 2], ['<=', ['get', 'cls'], 4]], { 'line-color': '#e0b64a', 'line-width': wide(2.6), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.8, 0.95] }, flat, 15)
   }
 
   private addGraves() {
@@ -156,8 +204,16 @@ export class Globe {
     this.map.flyTo({ ...this.view(g), duration: calm.matches ? 0 : 4200, essential: false })
   }
 
+  /** 지도를 돌리고 기울인다. 오른쪽으로 돌면 땅이 왼쪽으로 돈다. */
+  tilt(right: number, up: number) {
+    this.stopSpin()
+    this.map.jumpTo({ bearing: this.map.getBearing() - right, pitch: Math.max(0, Math.min(70, this.map.getPitch() - up)) })
+  }
+  /** 북쪽을 위로, 기울기는 처음대로 */
+  level() { this.stopSpin(); this.map.easeTo({ bearing: 0, pitch: this.map.getZoom() > 13 ? 50 : 0, duration: calm.matches ? 0 : 600 }) }
+
   /** 날아가지 않고 바로 그 무덤 위에 놓는다. */
-  settle(g: Grave) { this.map.jumpTo(this.view(g)) }
+  settle(g: Grave) { this.map.jumpTo({ ...this.view(g), bearing: this.bearing }) }
 
   home() {
     this.map.flyTo({ zoom: HOME.zoom, pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: calm.matches ? 0 : 2600 })
@@ -166,16 +222,22 @@ export class Globe {
   /** 무덤 둘레 300m 의 실제 건물·길·녹지를 미터 좌표로 가져온다. 화면이 가려진 동안 부르고, 끝나면 settle 로 되돌린다. */
   async surroundings(g: Grave): Promise<Surroundings> {
     const m = this.map
+    // 이미 둘러보던 방향을 기억해 두었다가 돌아올 때 되살린다.
+    if (m.getZoom() !== 15 || m.getBearing()) this.bearing = m.getBearing()
     m.stop()
     m.jumpTo({ center: [g.lng, g.lat], zoom: 15, pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } })
-    await new Promise<void>((done) => { const t = setTimeout(done, 6000); m.once('idle', () => { clearTimeout(t); done() }) })
+    await Promise.all([
+      new Promise<void>((done) => { const t = setTimeout(done, 6000); m.once('idle', () => { clearTimeout(t); done() }) }),
+      Promise.race([this.detail([g.lng, g.lat], 300), new Promise((r) => setTimeout(r, 6000))]),
+    ])
     return this.read([g.lng, g.lat], 300)
   }
 
   /** 지금 불러와 있는 지도 조각에서 한 지점 둘레의 모양을 읽는다. */
   private read(at: number[], reach: number): Surroundings {
     const m = this.map
-    const out: Surroundings = { ...EMPTY, buildings: [], paths: [], cemetery: [], green: [], water: [] }
+    const out: Surroundings = { ...EMPTY, buildings: [], paths: [], cemetery: [], green: [], water: [], trees: [], stones: [], crossings: [], walls: [] }
+    gather(at, reach, out)
     const read = (layer: string) => m.querySourceFeatures('omt', { sourceLayer: layer })
     const close = (line: Pt[]) => {
       const xs = line.map((p) => p[0]), zs = line.map((p) => p[1])
@@ -184,12 +246,13 @@ export class Globe {
     const local = (line: GeoJSON.Position[]) => line.map((p) => toLocal(p, at))
     const polygons = (geo: GeoJSON.Geometry): Polygon[] =>
       (geo.type === 'Polygon' ? [geo.coordinates] : geo.type === 'MultiPolygon' ? geo.coordinates : []).map((rings) => rings.map(local)).filter((rings) => close(rings[0]))
-    for (const f of read('building')) for (const rings of polygons(f.geometry)) out.buildings.push({ rings, height: Math.max(3, Number(f.properties.render_height) || 5) })
+    const first = (geo: GeoJSON.Geometry) => (geo.type === 'Polygon' ? geo.coordinates[0][0] : geo.type === 'MultiPolygon' ? geo.coordinates[0][0][0] : [0, 0])
+    for (const f of read('building')) if (!covers(first(f.geometry))) for (const rings of polygons(f.geometry)) out.buildings.push({ rings, base: Number(f.properties.render_min_height) || 0, height: Math.max(3, Number(f.properties.render_height) || 5) })
     const widths: Record<string, number> = { path: 1.8, track: 2.6, service: 3.6, minor: 6, tertiary: 7, secondary: 9, primary: 11, trunk: 12, motorway: 14 }
     for (const f of read('transportation')) {
       const width = widths[f.properties.class], geo = f.geometry
       if (!width || f.properties.brunnel === 'tunnel') continue
-      for (const line of geo.type === 'LineString' ? [geo.coordinates] : geo.type === 'MultiLineString' ? geo.coordinates : []) { const l = local(line); if (close(l)) out.paths.push({ line: l, width }) }
+      for (const line of geo.type === 'LineString' ? [geo.coordinates] : geo.type === 'MultiLineString' ? geo.coordinates : []) if (!line.every(covers)) { const l = local(line); if (close(l)) out.paths.push({ line: l, width }) }
     }
     for (const f of read('landuse')) if (f.properties.class === 'cemetery') out.cemetery.push(...polygons(f.geometry))
     for (const f of [...read('landcover'), ...read('park')]) if (f.properties.class !== 'ice' && f.properties.class !== 'sand') out.green.push(...polygons(f.geometry))

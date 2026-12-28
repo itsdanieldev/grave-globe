@@ -11,10 +11,21 @@ npm run data     # 위키데이터·위키백과에서 인물 자료를 다시 �
 ```
 
 ## 지도 그림
-3D 애니메이션 배경처럼 그린다. 색은 `src/map-style.ts`, 구름과 햇빛은 `src/clouds.ts`, 가까이서 보이는 나무와 묘비는 `src/groves.ts`. 나무와 묘비의 자리는 상상이다.
+멀리서는 자연색 지구본, 가까이서는 모형 도시처럼 그린다. 땅과 길의 색은 `src/map-style.ts`, 구름과 햇빛은 `src/clouds.ts`, 창문 있는 건물·담·나무·묘비·건널목과 그림자는 `src/town.ts`.
+
+무덤 둘레 1km 는 OSM 원본에서 잘라낸 `public/areas/*.json` 을 쓴다(`src/areas.ts`). 건물의 층수·용도·색·지붕, 길의 너비와 차로 수, 나무와 묘 하나하나의 자리가 여기서 온다. 그 밖의 곳은 OpenFreeMap 타일로 그린다. 기록에 없는 외벽 색, 지붕, 나무와 묘비 자리는 상상으로 채운다.
+
+### 원본에서 다시 만들기
+`osmium-tool` 이 필요하다. 전 세계 원본(약 96GB)을 저장하지 않고 흘려보내며 잘라내므로 디스크는 거의 쓰지 않는다.
+```bash
+node scripts/area-boxes.mjs    # 무덤 둘레 네모를 .cache/areas.geojson 에 적는다
+python3 scripts/planet-stream.py 2026/planet-261221.osm.pbf | osmium extract -s simple -F pbf -p .cache/areas.geojson -o .cache/graves.osm.pbf --overwrite -
+node scripts/build-areas.mjs
+```
+주소는 `node scripts/collect-addresses.mjs` 로 받고 `node scripts/build-data.mjs` 로 인물 자료에 넣는다.
 
 ## 무덤 앞에 서기
-`src/stand.ts` 가 눈높이 3D 장면을 지도와 같은 그림체로 그린다(공통 재질과 나무는 `src/toon.ts`). 둘레의 길·건물·녹지·물은 지도 타일에서 실제 좌표로 가져오고(`Globe.surroundings`), 무덤 모양·이웃 묘비·나무는 상상이다. 비석·봉분·실내 중 무엇을 그릴지는 `graveKind` 가 정한다.
+`src/stand.ts` 가 눈높이 3D 장면을 지도와 같은 그림체로 그린다(공통 재질과 나무는 `src/toon.ts`). 무덤을 가운데 두고 돌며 볼 수 있다. 각도 조절판은 `src/dial.ts` 로 지도와 함께 쓴다. 둘레의 길·건물·녹지·물은 실제 좌표로 가져오고(`Globe.surroundings`), 무덤 모양·이웃 묘비·나무는 상상이다. 비석·봉분·실내 중 무엇을 그릴지는 `graveKind` 가 정한다.
 
 ## 자료를 고치려면
 - `scripts/corrections.mjs`: 제외할 인물, 잘못된 위치, 덧붙일 설명
@@ -23,7 +34,7 @@ npm run data     # 위키데이터·위키백과에서 인물 자료를 다시 �
 
 ## 출처
 인물·위치: Wikidata (CC0). 소개 글: 한국어 위키백과 (CC BY-SA). 사진: Wikimedia Commons (파일별 라이선스, 카드에서 링크).
-지형: Tilezen Joerd, Natural Earth. 지도: OpenFreeMap, OpenMapTiles, OpenStreetMap 기여자.
+지형: Tilezen Joerd, Natural Earth. 지도: OpenFreeMap, OpenMapTiles, OpenStreetMap 기여자 (ODbL, `public/areas` 포함). 주소: Nominatim, OpenStreetMap 기여자.
 
 ## 배포 설정
 GitHub Pages 의 Source 는 반드시 "GitHub Actions" 로 둔다. 브랜치 배포로 두면 빌드하지 않은 원본이 완성본을 덮어써 사이트가 빈 화면이 된다.

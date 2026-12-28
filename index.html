@@ -25,6 +25,7 @@
   </header>
   <aside id="card" tabindex="-1" aria-live="polite" hidden></aside>
   <button id="home" type="button" hidden>지구본으로 돌아가기</button>
+  <div id="angle" hidden></div>
   <ul class="legend" aria-label="빛의 뜻">
     <li><i class="exact"></i>정확한 위치</li><li><i class="site"></i>묘지 위치</li><li><i class="area"></i>도시만 알려짐</li>
   </ul>
@@ -32,9 +33,10 @@
     <div id="stand-view"></div>
     <p class="wait">무덤으로 걸어가는 중</p>
     <div class="stand-text"><h2 id="stand-name"></h2><p id="stand-place"></p><p id="stand-note"></p></div>
+    <div id="stand-angle"></div>
     <figure id="real" hidden></figure>
     <div class="stand-actions">
-      <p class="hint">끌어서 둘러보고, 스크롤하거나 두 손가락으로 다가가세요</p>
+      <p class="hint">끌어서 무덤을 돌아보고, 스크롤로 다가가세요</p>
       <a id="street" target="_blank" rel="noopener">구글 거리뷰로 보기</a>
       <button id="leave" type="button">지도로 돌아가기</button>
     </div>
