@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { formatYear } from './format'
 import { graveKind, inside, nearestOnLines, type Kind, type Pt, type Surroundings } from './surroundings'
+import { toonMaterial, treeShapes } from './toon'
 import type { Grave } from './types'
 
 export interface Neighbor { grave: Grave; at: Pt }
@@ -25,7 +26,7 @@ function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => voi
   return t
 }
 
-function speckle(size: number, base: [number, number, number], spread: number, rnd: () => number, blotches = 0) {
+function speckle(size: number, base: [number, number, number], spread: number, rnd: () => number, blotches = 0, grain = spread) {
   const t = canvas(size, size, (c) => {
     c.fillStyle = `rgb(${base})`; c.fillRect(0, 0, size, size)
     for (let i = 0; i < blotches; i++) {
@@ -36,7 +37,7 @@ function speckle(size: number, base: [number, number, number], spread: number, r
       c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2)
     }
     const img = c.getImageData(0, 0, size, size)
-    for (let i = 0; i < img.data.length; i += 4) { const d = (rnd() - 0.5) * spread; for (let k = 0; k < 3; k++) img.data[i + k] += d }
+    for (let i = 0; i < img.data.length; i += 4) { const d = (rnd() - 0.5) * grain; for (let k = 0; k < 3; k++) img.data[i + k] += d }
     c.putImageData(img, 0, 0)
   })
   t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -106,8 +107,6 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
   renderer.shadowMap.type = THREE.PCFShadowMap
-  renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.25
   container.append(renderer.domElement)
 
   const scene = new THREE.Scene()
@@ -120,8 +119,8 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   const front: Pt = [Math.sin(facing), Math.cos(facing)]
   const range = kind === 'mound' ? { start: 9.5, min: 4.6, max: 18 } : kind === 'indoor' ? { start: 5.2, min: 2.2, max: 8 } : { start: 3.7, min: 1.7, max: 14 }
 
-  const rock = speckle(512, [168, 168, 156], 34, rnd, 60)
-  const stoneMat = new THREE.MeshStandardMaterial({ map: rock, color: 0xd8d6c8, roughness: 0.93, bumpMap: rock, bumpScale: 1.2 })
+  const rock = speckle(512, [206, 203, 190], 26, rnd, 60, 7)
+  const stoneMat = toonMaterial({ map: rock, color: 0xf4f1e6 })
   rock.repeat.set(0.9, 0.9)
   const site = new THREE.Group()
   site.rotation.y = facing
@@ -133,7 +132,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     return m
   }
   const plate = (w: number, h: number, x: number, y: number, z: number, vertical = false) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: inscription(grave, w, h, vertical), transparent: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }))
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), toonMaterial({ map: inscription(grave, w, h, vertical), transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }))
     m.position.set(x, y, z); m.receiveShadow = true
     site.add(m)
   }
@@ -141,18 +140,28 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   // 촛불
   const glow = canvas(128, 128, (c) => { const g = c.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,236,190,1)'); g.addColorStop(0.18, 'rgba(255,184,92,.75)'); g.addColorStop(1, 'rgba(255,140,50,0)'); c.fillStyle = g; c.fillRect(0, 0, 128, 128) })
   const flames: { light?: THREE.PointLight; sprite: THREE.Sprite; seed: number; power: number }[] = []
-  const wax = new THREE.MeshStandardMaterial({ color: 0xf1e3c4, emissive: 0xc06a22, emissiveIntensity: 0.35, roughness: 0.6 })
+  const wax = toonMaterial({ color: 0xf1e3c4, emissive: 0xc06a22, emissiveIntensity: outdoors ? 0.1 : 0.35 })
   const candle = (x: number, y: number, z: number, h: number, power: number) => {
     add(new THREE.CylinderGeometry(0.032, 0.036, h, 14), wax, x, y + h / 2, z).castShadow = false
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, blending: THREE.AdditiveBlending, depthWrite: false }))
     sprite.position.set(x, y + h + 0.05, z)
     site.add(sprite)
     let light: THREE.PointLight | undefined
-    if (power) { light = new THREE.PointLight(0xffa04a, power, 14, 1.7); light.position.set(x, y + h + 0.16, z + 0.05); site.add(light) }
+    if (power) { light = new THREE.PointLight(0xffa04a, power * (outdoors ? 0.05 : 0.16), 14, 1.7); light.position.set(x, y + h + 0.16, z + 0.05); site.add(light) }
     flames.push({ light, sprite, seed: rnd() * 100, power })
   }
 
-  const walls: THREE.Object3D[] = []
+  /** 바람. 높은 곳일수록 많이 흔들린다. */
+  const time = { value: 0 }
+  function sway(mat: THREE.Material, amount: number) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.time = time
+      sh.vertexShader = 'uniform float time;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { vec3 at = instanceMatrix[3].xyz; float w = sin(time * 1.7 + at.x * .55 + at.z * .4) + .4 * sin(time * 3.9 + at.x * 1.7); transformed.xz += vec2(w, w * .5) * position.y * ${amount.toFixed(3)}; }`)
+    }
+    mat.customProgramCacheKey = () => 'sway' + amount
+    return mat
+  }
   if (outdoors) buildOutdoors(); else buildIndoors()
 
   if (kind === 'stone') {
@@ -165,7 +174,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     flowers(0.12, 0.13, 0.62)
   } else if (kind === 'mound') {
     const r = 3.1
-    const turf = new THREE.MeshStandardMaterial({ color: 0x66733f, roughness: 1, map: speckle(512, [150, 158, 112], 60, rnd, 40) })
+    const turf = toonMaterial({ color: 0xffffff, map: speckle(512, [126, 164, 84], 30, rnd, 60, 12) })
     turf.map!.repeat.set(9, 4)
     const dome = add(new THREE.SphereGeometry(r, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2), turf, 0, 0, -r)
     dome.scale.y = 0.72
@@ -189,7 +198,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   }
 
   function flowers(x: number, y: number, z: number) {
-    const stem = new THREE.MeshStandardMaterial({ color: 0x4d6238, roughness: 1 }), petal = new THREE.MeshStandardMaterial({ color: 0xf3efe2, roughness: 0.8 }), heart = new THREE.MeshStandardMaterial({ color: 0xd9a63f })
+    const stem = toonMaterial({ color: 0x5f8a45 }), petal = toonMaterial({ color: 0xf3efe2 }), heart = toonMaterial({ color: 0xd9a63f })
     for (let i = 0; i < 5; i++) {
       const g = new THREE.Group()
       const st = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.42, 5), stem); st.rotation.z = Math.PI / 2; g.add(st)
@@ -202,30 +211,35 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
   }
 
   function buildOutdoors() {
-    scene.fog = new THREE.FogExp2(0x6d6a66, 0.0062)
-    scene.add(new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 20), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { sun: { value: new THREE.Vector3(-front[0] * 0.8 + front[1] * 0.6, 0.03, -front[1] * 0.8 - front[0] * 0.6).normalize() } },
-      vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-      fragmentShader: `uniform vec3 sun; varying vec3 d;
-        void main(){ vec3 n = normalize(d); float h = max(n.y, 0.); float s = max(dot(n, sun), 0.);
-          vec3 c = mix(vec3(.50,.36,.29), vec3(.20,.27,.36), smoothstep(0., .28, h));
-          c = mix(c, vec3(.045,.085,.15), smoothstep(.2, .85, h));
-          c += vec3(.95,.45,.18) * pow(s, 7.) * .62 * (1. - smoothstep(0., .42, h)) + vec3(1.,.75,.45) * pow(s, 90.) * .4;
+    scene.fog = new THREE.FogExp2(0xc4dbe2, 0.0042)
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 20), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { time },
+      vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position,1.)).xyww; }',
+      fragmentShader: `uniform float time; varying vec3 d;
+        float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+          return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
+        float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.07 + 5.3; a *= .5; } return s; }
+        void main(){ vec3 n = normalize(d); float h = max(n.y, 0.);
+          vec3 c = mix(vec3(.80,.90,.93), vec3(.42,.70,.88), smoothstep(0., .22, h));
+          c = mix(c, vec3(.18,.46,.74), smoothstep(.18, .8, h));
+          vec2 p = n.xz / (h + .16) * .95 + vec2(time * .006, 3.);
+          float a = fbm(p), b = fbm(p + vec2(.10, .13));
+          float body = smoothstep(.465, .525, a) * smoothstep(.01, .08, h);
+          vec3 puff = mix(vec3(.70,.80,.89), vec3(1., .995, .97), smoothstep(-.03, .035, a - b));
+          c = mix(c, puff, body * .96);
           gl_FragColor = vec4(c, 1.);
-          #include <colorspace_fragment>
         }`,
-    })))
-    const star = new Float32Array(900)
-    for (let i = 0; i < 300; i++) { const a = rnd() * 6.283, e = 0.35 + rnd() * 1.2; star.set([Math.cos(a) * Math.cos(e) * 1000, Math.sin(e) * 1000, Math.sin(a) * Math.cos(e) * 1000], i * 3) }
-    scene.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(star, 3)), new THREE.PointsMaterial({ color: 0xdfe6ee, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.65, fog: false })))
-    scene.add(new THREE.HemisphereLight(0x9fb2c8, 0x4a4a35, 1.35))
-    // 낮은 해가 옆에서 비춰 새긴 글씨와 잔디에 결을 만든다.
-    const sun = new THREE.DirectionalLight(0xffb87a, 2.6)
-    sun.position.set(front[0] * 16 - front[1] * 26, 15, front[1] * 16 + front[0] * 26)
+    }))
+    sky.renderOrder = 1; sky.frustumCulled = false
+    scene.add(sky)
+    scene.add(new THREE.HemisphereLight(0xcfe3ff, 0xa9bd84, 1.55))
+    // 앞쪽 옆에서 드는 맑은 햇빛
+    const sun = new THREE.DirectionalLight(0xfff0cf, 2.5)
+    sun.position.set(front[0] * 18 - front[1] * 20, 25, front[1] * 18 + front[0] * 20)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
-    Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 90 })
+    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 110 })
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03
     scene.add(sun)
 
@@ -234,32 +248,38 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
       mesh.rotation.x = -Math.PI / 2; mesh.position.y = y; mesh.receiveShadow = true
       scene.add(mesh)
     })
-    const ground = speckle(1024, [120, 128, 88], 46, rnd, 260)
+    const ground = speckle(1024, [128, 166, 86], 26, rnd, 320, 10)
     ground.repeat.set(160, 160)
-    const field = new THREE.Mesh(new THREE.CircleGeometry(700, 64), new THREE.MeshStandardMaterial({ map: ground, color: 0x9aa070, roughness: 1 }))
+    const field = new THREE.Mesh(new THREE.CircleGeometry(700, 64), toonMaterial({ map: ground }))
     field.rotation.x = -Math.PI / 2; field.receiveShadow = true
     scene.add(field)
-    flat(around.water, 0.03, new THREE.MeshStandardMaterial({ color: 0x3a5560, roughness: 0.18, metalness: 0.3 }))
+    flat(around.water, 0.03, toonMaterial({ color: 0x4d9fae }))
 
     const clear = kind === 'mound' ? 7.5 : 2.6
     const lane = (x: number, z: number) => { const f = x * front[0] + z * front[1], s = Math.abs(x * front[1] - z * front[0]); return f > -clear * 0.9 && f < range.max && s < clear }
-    const gravel = speckle(512, [176, 164, 136], 50, rnd, 50)
+    const gravel = speckle(512, [226, 211, 172], 24, rnd, 60, 14)
     gravel.repeat.set(0.4, 0.4)
-    const pave = new THREE.MeshStandardMaterial({ map: gravel, color: 0xc9bfa4, roughness: 1 })
+    const pave = toonMaterial({ map: gravel })
     around.paths.forEach((p, i) => { const r = ribbon(p.line, p.width); if (r) { const m = new THREE.Mesh(r, pave); m.position.y = 0.015 + (i % 7) * 0.0015; m.receiveShadow = true; scene.add(m) } })
 
     const windows = canvas(256, 256, (c) => {
-      c.fillStyle = '#000'; c.fillRect(0, 0, 256, 256)
-      for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (rnd() < 0.2) { c.fillStyle = ['#ffbe6e', '#e89a4e', '#ffd9a0'][Math.floor(rnd() * 3)]; c.fillRect(x * 64 + 22, y * 64 + 18, 20, 30) }
+      c.fillStyle = '#fff'; c.fillRect(0, 0, 256, 256)
+      for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+        const X = x * 64 + 20, Y = y * 64 + 14
+        c.fillStyle = '#8f9a8c'; c.fillRect(X - 9, Y, 8, 36); c.fillRect(X + 25, Y, 8, 36)
+        c.fillStyle = rnd() < 0.5 ? '#6d8b9c' : '#7f9fae'; c.fillRect(X, Y, 24, 36)
+        c.fillStyle = '#cfe2e6'; c.fillRect(X + 3, Y + 3, 7, 13); c.fillStyle = '#fff'; c.fillRect(X + 11, Y, 2, 36); c.fillRect(X, Y + 17, 24, 2)
+        c.fillStyle = '#d8d2c2'; c.fillRect(X - 2, Y + 36, 28, 4)
+      }
     })
     windows.wrapS = windows.wrapT = THREE.RepeatWrapping; windows.repeat.set(1 / 13, 1 / 13)
-    const wall = new THREE.MeshStandardMaterial({ color: 0x8a8171, roughness: 1, emissiveMap: windows, emissive: 0xffffff, emissiveIntensity: 1.1 })
-    const plain = new THREE.MeshStandardMaterial({ color: 0x918a78, roughness: 1 }), roof = new THREE.MeshStandardMaterial({ color: 0x5f5b52, roughness: 1 })
+    const walls = [0xe6d9bd, 0xdccaa8, 0xe3d3b8, 0xece3cf, 0xd8bb98].map((color) => [toonMaterial({ color, map: windows }), toonMaterial({ color })])
+    const roofs = [0xa9604a, 0xb87454, 0x8f5644, 0x6f7f86, 0xbd8a5f].map((color) => toonMaterial({ color }))
     const eye: Pt = [front[0] * range.start, front[1] * range.start]
     for (const b of around.buildings) {
       if (inside([0, 0], b.rings) || inside(eye, b.rings) || b.rings[0].some(([x, z]) => lane(x, z))) continue
       const geo = new THREE.ExtrudeGeometry(shapeOf(b.rings), { depth: b.height, bevelEnabled: false })
-      const m = new THREE.Mesh(geo, [roof, b.height > 6.5 ? wall : plain])
+      const m = new THREE.Mesh(geo, [roofs[Math.floor(rnd() * 5)], walls[Math.floor(rnd() * 5)][b.height > 6.5 ? 0 : 1]])
       m.rotation.x = -Math.PI / 2
       scene.add(m)
     }
@@ -270,14 +290,14 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     }
     const nearPaths = around.paths.filter((p) => p.line.some(([x, z]) => Math.hypot(x, z) < 200))
     const matrix = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
-    const scatter = (geo: THREE.BufferGeometry, mat: THREE.Material, list: { x: number; z: number; turn: number; sx: number; sy: number; sink?: number; tint?: number }[], shadow = true) => {
+    const scatter = (geo: THREE.BufferGeometry, mat: THREE.Material, list: { x: number; z: number; turn: number; sx: number; sy: number; sink?: number; tint?: number }[], shadow = true, shaded = true) => {
       if (!list.length) return
       const mesh = new THREE.InstancedMesh(geo, mat, list.length), color = new THREE.Color()
       list.forEach((o, i) => {
         mesh.setMatrixAt(i, matrix.compose(new THREE.Vector3(o.x, -(o.sink ?? 0), o.z), q.setFromAxisAngle(up, o.turn), new THREE.Vector3(o.sx, o.sy, o.sx)))
         mesh.setColorAt(i, color.setScalar(o.tint ?? 1))
       })
-      mesh.castShadow = shadow; mesh.receiveShadow = true
+      mesh.castShadow = shadow; mesh.receiveShadow = shaded
       scene.add(mesh)
     }
 
@@ -290,7 +310,7 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
         const s = c * 2.05 + (rnd() - 0.5) * 0.5, f = r * 3.5 + (rnd() - 0.5) * 0.4
         const x = front[0] * f + front[1] * s, z = front[1] * f - front[0] * s
         if (Math.hypot(x, z) > 46 || blocked(x, z, 1.9) || (around.cemetery.length && !around.cemetery.some((p) => inside([x, z], p)))) continue
-        kinds[Math.floor(rnd() * 3)].push({ x, z, turn: facing + (rnd() - 0.5) * 0.12, sx: 0.75 + rnd() * 0.4, sy: 0.6 + rnd() * 0.5, sink: 0.04, tint: 0.62 + rnd() * 0.4 })
+        kinds[Math.floor(rnd() * 3)].push({ x, z, turn: facing + (rnd() - 0.5) * 0.12, sx: 0.75 + rnd() * 0.4, sy: 0.6 + rnd() * 0.5, sink: 0.04, tint: 0.78 + rnd() * 0.24 })
       }
       scatter(slab(0.8, 1.2, 0.14, true), stoneMat, kinds[0])
       scatter(slab(0.75, 1, 0.2, false), stoneMat, kinds[1])
@@ -306,18 +326,11 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
       const a = rnd() * 6.283, d = 13 + rnd() ** 1.4 * 190, x = Math.cos(a) * d, z = Math.sin(a) * d
       if (groves.length ? !groves.some((g) => inside([x, z], g)) : rnd() > 0.12) continue
       if (blocked(x, z, 2.6)) continue
-      ;(rnd() < 0.62 ? oaks : pines).push({ x, z, turn: rnd() * 6, sx: 0.8 + rnd() * 0.6, sy: 0.8 + rnd() * 0.7, tint: 0.7 + rnd() * 0.45 })
+      ;(rnd() < 0.62 ? oaks : pines).push({ x, z, turn: rnd() * 6, sx: 0.8 + rnd() * 0.6, sy: 0.8 + rnd() * 0.7, tint: 0.86 + rnd() * 0.2 })
     }
-    const bark = new THREE.MeshStandardMaterial({ color: 0x4e4335, roughness: 1 }), leaf = new THREE.MeshStandardMaterial({ color: 0x4c5a34, roughness: 1, flatShading: true }), needle = new THREE.MeshStandardMaterial({ color: 0x34462f, roughness: 1, flatShading: true })
-    const trunk = new THREE.CylinderGeometry(0.13, 0.24, 3.4, 7); trunk.translate(0, 1.7, 0)
-    scatter(trunk, bark, [...oaks, ...pines])
-    for (const [x, y, z, r] of [[0, 4.9, 0, 1.9], [1.2, 4.2, 0.5, 1.35], [-1.1, 4.4, -0.6, 1.45], [0.2, 4.1, 1.2, 1.25], [-0.3, 5.9, 0.2, 1.3]]) {
-      const g = new THREE.IcosahedronGeometry(r, 5), p = g.attributes.position
-      for (let i = 0; i < p.count; i++) { const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i), k = 1 + 0.12 * Math.sin(X * 5.1 + Y * 3.7) * Math.cos(Z * 4.3) + 0.1 * Math.sin(X * 17 + Z * 13) * Math.sin(Y * 19); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.86, p.getZ(i) * k) }
-      g.translate(x, y, z); g.computeVertexNormals()
-      scatter(g, leaf, oaks)
-    }
-    for (const [y, r, h] of [[3, 1.35, 3], [4.8, 1.05, 2.8], [6.5, 0.7, 2.6]]) { const g = new THREE.ConeGeometry(r, h, 9); g.translate(0, y, 0); scatter(g, needle, pines) }
+    const shapes = treeShapes(small ? 16 : 22), leaves = sway(toonMaterial({ vertexColors: true }), 0.012)
+    const pink = oaks.splice(0, Math.ceil(oaks.length * 0.06))
+    for (const [geo, list] of [[shapes.round, oaks], [shapes.cypress, pines], [shapes.blossom, pink]] as const) scatter(geo, leaves, list, true, false)
 
     // 발밑의 풀
     const blade = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-0.007, 0, 0, 0.007, 0, 0, 0.018, 0.085, 0.012], 3))
@@ -329,29 +342,29 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
       const f = x * front[0] + z * front[1], s = x * front[1] - z * front[0]
       if (kind === 'stone' ? Math.abs(s) < 0.72 && f > -0.4 && f < 2.15 : (Math.abs(s) < 3.3 && f < 0.1 && f > -6.4) || (s > -2.6 && s < 0.9 && f > 0.5 && f < 1.7)) continue
       const on = close.some((p) => { const n = nearestOnLines([x, z], [p]); return n && n.distance < p.width / 2 })
-      if (!on) grass.push({ x, z, turn: rnd() * 6, sx: 0.8 + rnd() * 0.8, sy: 0.45 + rnd() * 0.9, tint: 0.65 + rnd() * 0.6 })
+      if (!on) grass.push({ x, z, turn: rnd() * 6, sx: 0.8 + rnd() * 0.8, sy: 0.45 + rnd() * 0.9, tint: 0.8 + rnd() * 0.35 })
     }
-    scatter(blade, new THREE.MeshStandardMaterial({ color: 0x9aa568, roughness: 1, side: THREE.DoubleSide }), grass, false)
+    scatter(blade, sway(toonMaterial({ color: 0x9cc266, side: THREE.DoubleSide }), 0.32), grass, false)
   }
 
   function buildIndoors() {
-    scene.background = new THREE.Color(0x120f0d)
-    scene.fog = new THREE.FogExp2(0x17120f, 0.026)
-    scene.add(new THREE.HemisphereLight(0x8fa0b8, 0x3c3026, 0.75))
-    const ray = new THREE.SpotLight(0xa9c4e6, 190, 30, 0.42, 0.7, 1.7)
+    scene.background = new THREE.Color(0xcdb892)
+    scene.fog = new THREE.FogExp2(0xd8c39c, 0.012)
+    scene.add(new THREE.HemisphereLight(0xf2ecdf, 0xd0b58a, 2.1))
+    const ray = new THREE.SpotLight(0xffe3b0, 70, 30, 0.42, 0.7, 1.7)
     ray.position.set(5.2, 8.6, 1.5); ray.target.position.set(-0.4, 0.4, 0.2)
     ray.castShadow = true; ray.shadow.mapSize.set(1024, 1024); ray.shadow.bias = -0.0008
     site.add(ray, ray.target)
-    const tile = speckle(512, [150, 140, 124], 26, rnd, 50)
+    const tile = speckle(512, [214, 196, 164], 20, rnd, 50, 6)
     const c2 = (tile.image as HTMLCanvasElement).getContext('2d')!
-    c2.strokeStyle = 'rgba(40,34,28,.6)'; c2.lineWidth = 3
+    c2.strokeStyle = 'rgba(120,92,62,.5)'; c2.lineWidth = 3
     for (let i = 0; i <= 2; i++) { c2.strokeRect(i * 256, 0, 256, 256); c2.strokeRect(i * 256, 256, 256, 256) }
     tile.repeat.set(12, 14)
-    const floor = add(new THREE.PlaneGeometry(24, 28), new THREE.MeshStandardMaterial({ map: tile, color: 0xb3a68f, roughness: 0.55 }), 0, 0, 4)
+    const floor = add(new THREE.PlaneGeometry(24, 28), toonMaterial({ map: tile }), 0, 0, 4)
     floor.rotation.x = -Math.PI / 2
-    const plaster = speckle(512, [170, 158, 138], 24, rnd, 60)
+    const plaster = speckle(512, [226, 210, 180], 18, rnd, 60, 5)
     plaster.repeat.set(5, 2)
-    const wallMat = new THREE.MeshStandardMaterial({ map: plaster, color: 0xa8997f, roughness: 1, side: THREE.DoubleSide })
+    const wallMat = toonMaterial({ map: plaster, side: THREE.DoubleSide })
     // 아치 창이 뚫린 뒷벽
     const s = new THREE.Shape([new THREE.Vector2(-12, 0), new THREE.Vector2(12, 0), new THREE.Vector2(12, 12), new THREE.Vector2(-12, 12)])
     for (const [x, w, y0, y1] of [[-4.1, 1.5, 3.1, 6.4], [0, 2.3, 2.7, 7.2], [4.1, 1.5, 3.1, 6.4]]) {
@@ -359,11 +372,11 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
       const pane = new THREE.Mesh(new THREE.PlaneGeometry(w, y1 - y0 + w / 2), new THREE.MeshBasicMaterial({ map: glass(w, y1 - y0 + w / 2), fog: false }))
       pane.position.set(x, (y0 + y1 + w / 2) / 2, -5.45); site.add(pane)
     }
-    const back = new THREE.ExtrudeGeometry(s, { depth: 0.5, bevelEnabled: false }); add(back, wallMat, 0, 0, -5.3)
+    const back = new THREE.ExtrudeGeometry(s, { depth: 0.5, bevelEnabled: false }); add(back, toonMaterial({ color: 0xe6d6b8 }), 0, 0, -5.3)
     const side = new THREE.PlaneGeometry(28, 12)
-    for (const k of [-1, 1]) { const m = add(side, wallMat, k * 8.4, 6, 4); m.rotation.y = -k * Math.PI / 2; walls.push(m) }
+    for (const k of [-1, 1]) { const m = add(side, wallMat, k * 8.4, 6, 4); m.rotation.y = -k * Math.PI / 2 }
     const end = add(new THREE.PlaneGeometry(24, 12), wallMat, 0, 6, 17.5); end.rotation.y = Math.PI
-    const columnMat = new THREE.MeshStandardMaterial({ map: plaster, color: 0xb9ac92, roughness: 0.9 })
+    const columnMat = toonMaterial({ map: plaster, color: 0xfff4e0 })
     for (const k of [-1, 1]) for (let z = -2.6; z < 16; z += 4.4) {
       add(new THREE.CylinderGeometry(0.36, 0.4, 5.6, 24), columnMat, k * 5.1, 3.1, z)
       add(new THREE.BoxGeometry(1.1, 0.34, 1.1), columnMat, k * 5.1, 0.17, z); add(new THREE.CylinderGeometry(0.62, 0.4, 0.5, 24), columnMat, k * 5.1, 6.1, z)
@@ -372,15 +385,15 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     const vault = add(new THREE.CylinderGeometry(5.1, 5.1, 28, 48, 1, true, Math.PI / 2, Math.PI), wallMat, 0, 6.3, 4)
     vault.rotation.x = Math.PI / 2; vault.castShadow = false; vault.scale.set(1, 1, 0.85)
     // 새긴 글씨가 읽히도록 앞에서 은은하게 비춘다.
-    const fill = new THREE.SpotLight(0xffdcae, 42, 14, 0.36, 0.9, 1.6)
+    const fill = new THREE.SpotLight(0xffe8c4, 7, 14, 0.36, 0.9, 1.6)
     fill.position.set(0.8, 3.4, 5.5); fill.target.position.set(0, 0.7, 0.6); site.add(fill, fill.target)
   }
 
   /** 납선으로 나눈 창유리 */
   function glass(w: number, h: number) {
     return canvas(Math.round(w * 90), Math.round(h * 90), (c) => {
-      const W = c.canvas.width, H = c.canvas.height, tones = ['#6f8fae', '#86a3bd', '#5d7f9c', '#9db0b8', '#b59a6b', '#7c93a3']
-      for (let y = 0; y < H; y += 26) for (let x = 0; x < W; x += 22) { c.fillStyle = tones[Math.floor(rnd() * tones.length)]; c.fillRect(x, y, 22, 26); c.strokeStyle = '#1d1b19'; c.lineWidth = 2.5; c.strokeRect(x, y, 22, 26) }
+      const W = c.canvas.width, H = c.canvas.height, tones = ['#8fc3dd', '#b5dbe8', '#6fa9cd', '#f3dc9b', '#e8a878', '#a8cfa6']
+      for (let y = 0; y < H; y += 26) for (let x = 0; x < W; x += 22) { c.fillStyle = tones[Math.floor(rnd() * tones.length)]; c.fillRect(x, y, 22, 26); c.strokeStyle = '#5a4a3c'; c.lineWidth = 2.5; c.strokeRect(x, y, 22, 26) }
       c.lineWidth = 6; c.beginPath(); c.moveTo(W / 2, 0); c.lineTo(W / 2, H); c.stroke()
     })
   }
@@ -475,10 +488,11 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
     const back = dist + (1 - e) * (outdoors ? 9 : 4), height = EYE + (1 - e) * (outdoors ? 7 : 1.6)
     camera.position.set(front[0] * back, height, front[1] * back)
     camera.rotation.set(t < 1 ? -Math.atan2(height - level, back) * (1 - e) + pitch * e : pitch, yaw, 0)
+    if (!calm) time.value = (now - start) / 1000
     for (const f of flames) {
       const k = calm ? 1 : 0.86 + 0.1 * Math.sin(now * 0.011 + f.seed) + 0.07 * Math.sin(now * 0.027 + f.seed * 2)
-      if (f.light) f.light.intensity = f.power * k
-      f.sprite.scale.set(0.26 * k, 0.34 * k, 1)
+      if (f.light) f.light.intensity = f.power * (outdoors ? 0.05 : 0.16) * k
+      f.sprite.scale.set((outdoors ? 0.15 : 0.24) * k, (outdoors ? 0.22 : 0.32) * k, 1)
     }
     for (const s of signs) (s.material as THREE.SpriteMaterial).opacity = t < 1 ? 0 : 1
     renderer.render(scene, camera)

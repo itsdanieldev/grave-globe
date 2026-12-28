@@ -14,7 +14,7 @@ npm run data     # 위키데이터·위키백과에서 인물 자료를 다시 �
 3D 애니메이션 배경처럼 그린다. 색은 `src/map-style.ts`, 구름과 햇빛은 `src/clouds.ts`, 가까이서 보이는 나무와 묘비는 `src/groves.ts`. 나무와 묘비의 자리는 상상이다.
 
 ## 무덤 앞에 서기
-`src/stand.ts` 가 눈높이 3D 장면을 그린다. 둘레의 길·건물·녹지·물은 지도 타일에서 실제 좌표로 가져오고(`Globe.surroundings`), 무덤 모양·이웃 묘비·나무는 상상이다. 비석·봉분·실내 중 무엇을 그릴지는 `graveKind` 가 정한다.
+`src/stand.ts` 가 눈높이 3D 장면을 지도와 같은 그림체로 그린다(공통 재질과 나무는 `src/toon.ts`). 둘레의 길·건물·녹지·물은 지도 타일에서 실제 좌표로 가져오고(`Globe.surroundings`), 무덤 모양·이웃 묘비·나무는 상상이다. 비석·봉분·실내 중 무엇을 그릴지는 `graveKind` 가 정한다.
 
 ## 자료를 고치려면
 - `scripts/corrections.mjs`: 제외할 인물, 잘못된 위치, 덧붙일 설명

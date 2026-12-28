@@ -2,6 +2,7 @@ import type { CustomLayerInterface, Map as GlMap } from 'maplibre-gl'
 import * as maplibregl from 'maplibre-gl'
 import * as THREE from 'three'
 import type { Pt, Surroundings } from './surroundings'
+import { join, paint, toonMaterial, treeShapes } from './toon'
 
 const REACH = matchMedia('(max-width: 760px)').matches ? 460 : 700
 const MIN_ZOOM = 14.8
@@ -9,33 +10,14 @@ const MIN_ZOOM = 14.8
 /** 어디서 봐도 같은 자리에 같은 나무가 서도록 칸 번호로 정하는 난수 */
 const hash = (x: number, y: number, k: number) => { const s = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return s - Math.floor(s) }
 
-function paint(geo: THREE.BufferGeometry, color: number, top = color) {
-  const p = geo.attributes.position, a = new THREE.Color(color), b = new THREE.Color(top), c = new Float32Array(p.count * 3)
-  geo.computeBoundingBox()
-  const { min, max } = geo.boundingBox!
-  for (let i = 0; i < p.count; i++) a.clone().lerp(b, (p.getY(i) - min.y) / (max.y - min.y || 1)).toArray(c, i * 3)
-  return geo.setAttribute('color', new THREE.BufferAttribute(c, 3))
-}
-function join(parts: THREE.BufferGeometry[]) {
-  const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g)), out = new THREE.BufferGeometry()
-  for (const k of ['position', 'normal', 'color']) out.setAttribute(k, new THREE.Float32BufferAttribute(flat.flatMap((g) => Array.from(g.attributes[k].array)), 3))
-  return out
-}
-const ball = (r: number, x: number, y: number, z: number, low: number, high: number) => paint(new THREE.SphereGeometry(r, 9, 6).translate(x, y, z), low, high)
-
 /** 가까이 다가가면 묘지와 공원에 돋는 나무와 작은 묘비들. 놓인 자리는 상상이다. */
 export function groves(read: (at: number[], reach: number) => Surroundings): CustomLayerInterface {
   let map: GlMap, renderer: THREE.WebGLRenderer, key = ''
   let origin: maplibregl.MercatorCoordinate | null = null
   const scene = new THREE.Scene(), camera = new THREE.Camera(), planted = new THREE.Group()
-  const steps = new THREE.DataTexture(new Uint8Array([110, 110, 110, 255, 190, 190, 190, 255, 255, 255, 255, 255]), 3, 1)
-  steps.minFilter = steps.magFilter = THREE.NearestFilter; steps.needsUpdate = true
-  const toon = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: steps })
+  const toon = toonMaterial({ vertexColors: true })
   const dark = new THREE.MeshBasicMaterial({ color: 0x1f4a3a, transparent: true, opacity: 0.32, depthWrite: false })
-  const trunk = paint(new THREE.CylinderGeometry(0.22, 0.34, 3, 7).translate(0, 1.5, 0), 0x7b5238)
-  const round = join([trunk, ball(2.3, 0, 4.7, 0, 0x3a6b3c, 0x86ab52), ball(1.6, 1.5, 4, 0.6, 0x35653a, 0x789f4b), ball(1.7, -1.3, 4.2, -0.7, 0x35653a, 0x7fa54e), ball(1.5, 0.2, 6.2, 0.3, 0x547f42, 0x9cbb5e)])
-  const cypress = join([trunk, paint(new THREE.SphereGeometry(1.25, 8, 8).scale(1, 3.3, 1).translate(0, 5.4, 0), 0x28553c, 0x5d8a4a)])
-  const blossom = join([trunk, ball(2.1, 0, 4.5, 0, 0xd98a9c, 0xffd6d6), ball(1.5, 1.4, 4.1, 0.4, 0xd98a9c, 0xffcbd0), ball(1.5, -1.2, 4, -0.6, 0xd98a9c, 0xffcbd0)])
+  const { round, cypress, blossom } = treeShapes(9)
   const stone = join([paint(new THREE.BoxGeometry(1, 0.9, 0.3).translate(0, 0.45, 0), 0x8f9185, 0xb9b8aa), paint(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 14).rotateX(Math.PI / 2).translate(0, 0.9, 0), 0xa6a698, 0xc9c7b8)])
   const blot = new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2)
   scene.add(new THREE.AmbientLight(0xcfe0ff, 1.5), planted)
