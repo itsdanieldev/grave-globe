@@ -83,9 +83,10 @@ for await (const raw of createInterface({ input: run.stdout, crlfDelay: Infinity
       const rise = number(t['roof:height']), levels = number(t['building:levels']), least = number(t.min_height) ?? (number(t['building:min_level']) ?? 0) * 3.1
       const h = Math.min(830, Math.max(2.2, number(t.height) ?? (levels ? levels * 3.1 + 0.6 : usual(t, size))))
       const shape = ROOF[t['roof:shape']] ?? -1
-      const part = Boolean(t['building:part']) && !t.building
-      if (part) { const mid = middle(poly[0]), k = spot(mid[0]) + ',' + spot(mid[1]); if (!partsAt.has(k)) partsAt.set(k, []); partsAt.get(k).push({ mid, size }) }
-      a.b.push({ rings, part, size, raw: part ? null : poly[0], row: [facade(t, h), Math.round(h * 10), Math.round(Math.min(least, h - 1) * 10), color(t['building:colour'] ?? t['building:color'], t['building:material']), color(t['roof:colour'] ?? t['roof:color'], t['roof:material']), shape, rise ? Math.round(Math.min(rise, h) * 10) : 0] })
+      const part = Boolean(t['building:part']) && !t.building, row = [facade(t, h), Math.round(h * 10), Math.round(Math.min(least, h - 1) * 10), color(t['building:colour'] ?? t['building:color'], t['building:material']), color(t['roof:colour'] ?? t['roof:color'], t['roof:material']), shape, rise ? Math.round(Math.min(rise, h) * 10) : 0]
+      if (part && t['building:part'] === 'yes') row.plain = true
+      if (part) { const mid = middle(poly[0]), k = spot(mid[0]) + ',' + spot(mid[1]); if (!partsAt.has(k)) partsAt.set(k, []); partsAt.get(k).push({ mid, size, row }) }
+      a.b.push({ rings, part, size, raw: part ? null : poly[0], row })
     }
     continue
   }
@@ -108,16 +109,21 @@ if (!n) throw new Error('원본에서 읽은 것이 없다')
 
 await rm(OUT, { recursive: true, force: true }); await mkdir(OUT, { recursive: true })
 let bytes = 0, worst = 0
-const covered = (r, size) => {
-  let sum = 0, [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity]
+const covered = (r, size, own) => {
+  const inner = []
+  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity]
   for (const [x, y] of r) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y) }
-  for (let x = spot(w); x <= spot(e); x++) for (let y = spot(s); y <= spot(n); y++) for (const p of partsAt.get(x + ',' + y) ?? []) if (holds(r, p.mid)) sum += p.size
-  return sum > size * 0.5
+  for (let x = spot(w); x <= spot(e); x++) for (let y = spot(s); y <= spot(n); y++) for (const p of partsAt.get(x + ',' + y) ?? []) if (holds(r, p.mid)) inner.push(p)
+  const sum = inner.reduce((s, p) => s + p.size, 0)
+  if (sum <= size * 0.5) return false
+  // 부분에 용도나 색이 없으면 건물 전체의 것을 물려준다.
+  for (const { row } of inner) { if (row.plain) row[0] = own[0]; if (row[3] < 0) row[3] = own[3]; if (row[4] < 0) row[4] = own[4] }
+  return true
 }
+// 부분별로 자세히 그린 건물은 겉틀을 빼고 부분만 쓴다.
+for (const a of tiles.values()) a.b = a.b.filter((b) => b.part || !covered(b.raw, b.size, b.row))
 for (const [name, a] of tiles) {
-  // 부분별로 자세히 그린 건물은 겉틀을 빼고 부분만 쓴다.
-  const kept = a.b.filter((b) => b.part || !covered(b.raw, b.size))
-  const text = JSON.stringify({ ...a, b: kept.map((b) => [b.row, ...b.rings.map(delta)]), t: delta(a.t), s: delta(a.s), x: delta(a.x) })
+  const text = JSON.stringify({ ...a, b: a.b.map((b) => [b.row, ...b.rings.map(delta)]), t: delta(a.t), s: delta(a.s), x: delta(a.x) })
   await writeFile(`${OUT}${name}.json`, text)
   bytes += text.length; worst = Math.max(worst, text.length)
 }

@@ -61,7 +61,7 @@ export class Globe {
     // 좁은 화면에서는 출처를 접어 두고 버튼으로 펼친다.
     this.map.once('load', () => { if (narrow.matches) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show') })
     this.map.on('zoom', () => onZoom(this.map.getZoom()))
-    this.map.on('style.load', () => { this.addPlates(); this.addGraves(); this.addRoads(); this.addScenery(); this.mark(this.chosen); this.spin() })
+    this.map.on('style.load', () => { this.addPlates(); this.addTurf(); this.addGraves(); this.addRoads(); this.addScenery(); this.mark(this.chosen); this.spin() })
     const stop = () => this.stopSpin()
     for (const e of ['mousedown', 'touchstart', 'wheel', 'keydown'] as const) container.addEventListener(e, stop, { passive: true })
   }
@@ -121,6 +121,25 @@ export class Globe {
     }
   }
 
+  private addTurf() {
+    const size = 256, c = document.createElement('canvas'), g = c.getContext('2d')!
+    c.width = c.height = size
+    let s = 11
+    const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296
+    // 가장자리를 넘는 획은 반대편에도 그려 이음매를 없앤다.
+    const wrap = (x: number, y: number, r: number, draw: (x: number, y: number) => void) => { for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) if (x + dx > -r && x + dx < size + r && y + dy > -r && y + dy < size + r) draw(x + dx, y + dy) }
+    for (let i = 0; i < 46; i++) {
+      const r = 14 + rnd() * 38, tone = rnd() < 0.5 ? '74,104,52' : '196,204,140', a = 0.05 + rnd() * 0.08
+      wrap(rnd() * size, rnd() * size, r, (x, y) => { const f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, `rgba(${tone},${a})`); f.addColorStop(1, `rgba(${tone},0)`); g.fillStyle = f; g.fillRect(x - r, y - r, r * 2, r * 2) })
+    }
+    for (let i = 0; i < 2600; i++) {
+      const a = -1.57 + (rnd() - 0.5) * 1.6, l = 2 + rnd() * 4
+      g.strokeStyle = rnd() < 0.55 ? `rgba(62,92,44,${0.1 + rnd() * 0.16})` : `rgba(214,220,158,${0.08 + rnd() * 0.16})`
+      wrap(rnd() * size, rnd() * size, 8, (x, y) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke() })
+    }
+    if (!this.map.hasImage('turf')) this.map.addImage('turf', g.getImageData(0, 0, size, size), { pixelRatio: 1.5 })
+  }
+
   /** 원본의 실제 너비와 차로 수로 길을 다시 그린다. */
   private addRoads() {
     const m = this.map
@@ -149,14 +168,14 @@ export class Globe {
     const by = (exact: any, site: any, area: any): any => ['match', ['get', 'precision'], 'exact', exact, 'site', site, area]
     m.addSource('chosen', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     m.addLayer({ id: 'chosen', type: 'circle', source: 'chosen', paint: { 'circle-radius': 15, 'circle-color': 'rgba(255,199,101,0.18)', 'circle-stroke-width': 2.5, 'circle-stroke-color': '#e8702f' } })
-    m.addLayer({ id: 'glow', type: 'circle', source: 'graves', paint: {
+    m.addLayer({ id: 'glow', type: 'circle', source: 'graves', paint: { 'circle-pitch-scale': 'viewport',
       'circle-color': '#ffb04d', 'circle-blur': 1, 'circle-opacity': ['case', single, by(0.75, 0.45, 0), 0.5],
       'circle-radius': ['case', single, 17, ['interpolate', ['linear'], ['get', 'people'], 2, 24, 200, 52]] } })
-    m.addLayer({ id: 'cluster', type: 'circle', source: 'graves', filter: ['has', 'point_count'], paint: {
+    m.addLayer({ id: 'cluster', type: 'circle', source: 'graves', filter: ['has', 'point_count'], paint: { 'circle-pitch-scale': 'viewport',
       'circle-color': '#fff1c9', 'circle-stroke-width': 3, 'circle-stroke-color': '#f39a3d', 'circle-radius': ['interpolate', ['linear'], ['get', 'people'], 2, 11, 50, 16, 250, 22] } })
     m.addLayer({ id: 'cluster-n', type: 'symbol', source: 'graves', filter: ['has', 'point_count'],
       layout: { 'text-field': ['to-string', ['get', 'people']], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true }, paint: { 'text-color': '#2b1d04' } })
-    m.addLayer({ id: 'grave', type: 'circle', source: 'graves', filter: single, paint: {
+    m.addLayer({ id: 'grave', type: 'circle', source: 'graves', filter: single, paint: { 'circle-pitch-scale': 'viewport',
       'circle-radius': 6, 'circle-color': by('#fff6d8', '#e8702f', '#2f6f8a'), 'circle-stroke-width': 2, 'circle-stroke-color': by('#f08a24', '#fff3d6', '#eef8f8') } })
     m.addLayer({ id: 'grave-name', type: 'symbol', source: 'graves', filter: single, minzoom: 3,
       layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Regular'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-max-width': 10, 'symbol-sort-key': ['-', 0, ['get', 'links']] },

@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { formatYear } from './format'
 import { graveKind, inside, nearestOnLines, type Kind, type Pt, type Surroundings } from './surroundings'
-import { toonMaterial, treeShapes } from './toon'
+import { foliageMaterial, treeShape } from './foliage'
+import { toonMaterial } from './toon'
 import type { Grave } from './types'
 
 export interface Neighbor { grave: Grave; at: Pt }
@@ -330,9 +331,9 @@ export async function stand(container: HTMLElement, { grave, around, neighbors, 
       if (blocked(x, z, 2.6)) continue
       ;(rnd() < 0.62 ? oaks : pines).push({ x, z, turn: rnd() * 6, sx: 0.8 + rnd() * 0.6, sy: 0.8 + rnd() * 0.7, tint: 0.86 + rnd() * 0.2 })
     }
-    const shapes = treeShapes(small ? 16 : 22), leaves = sway(toonMaterial({ vertexColors: true }), 0.012)
-    const pink = oaks.splice(0, Math.ceil(oaks.length * 0.06))
-    for (const [geo, list] of [[shapes.round, oaks], [shapes.cypress, pines], [shapes.blossom, pink]] as const) scatter(geo, leaves, list, true, false)
+    const leaves = foliageMaterial(() => { renderer.shadowMap.needsUpdate = true; still = 0 }), ash = oaks.splice(0, Math.ceil(oaks.length * 0.45))
+    const korea = /대한민국|조선민주주의/.test(grave.country)
+    for (const [kind, list] of [['oak', oaks], ['ash', ash], [korea ? 'pine' : 'cypress', pines]] as const) for (const seed of [1, 2]) scatter(treeShape(kind, small ? 150 : 260, seed), leaves, list.filter((_, i) => i % 2 === seed - 1), true, false)
 
     // 발밑의 풀
     const blade = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-0.007, 0, 0, 0.007, 0, 0, 0.018, 0.085, 0.012], 3))

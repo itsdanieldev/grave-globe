@@ -52,6 +52,8 @@ export const storyStyle: StyleSpecification = {
     { id: 'river', type: 'line', ...v('waterway'), minzoom: 8, paint: { 'line-color': near('#458fa3', '#8fbfcb'), 'line-width': grow(8, 0.6, 18, 10) } },
     { id: 'cemetery', type: 'fill', ...v('landuse'), filter: cls('cemetery'), paint: { 'fill-color': near('#86b05c', '#a5c08c'), 'fill-opacity': 0.95 } },
     { id: 'cemetery-edge', type: 'line', ...v('landuse'), minzoom: 13, filter: cls('cemetery'), paint: { 'line-color': '#7f9a6c', 'line-width': 2.2, 'line-opacity': 0.8 } },
+    // 가까이서는 잔디결을 얹는다.
+    ...(['landcover', 'park', 'landuse'] as const).map((l): any => ({ id: `turf-${l}`, type: 'fill', ...v(l), minzoom: 14.5, ...(l === 'park' ? {} : { filter: l === 'landuse' ? cls('cemetery') : cls('wood', 'grass') }), paint: { 'fill-pattern': 'turf', 'fill-opacity': fade(14.5, 0, 16, 0.9) } })),
     { id: 'border', type: 'line', ...v('boundary'), filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]], paint: { 'line-color': '#fff8e0', 'line-opacity': fade(1, 0.22, 8, 0.5), 'line-width': grow(1, 0.5, 10, 1.8) } },
     { id: 'pitch', type: 'fill', ...v('landuse'), minzoom: 13, filter: cls('school', 'pitch', 'stadium', 'playground', 'university', 'college', 'hospital'), paint: { 'fill-color': ['match', ['get', 'class'], ['pitch', 'stadium', 'playground'], '#9fbd8b', '#cbc9b6'] } },
     // 멀리서는 큰길만 가늘게, 가까이서는 갓길이 달린 아스팔트로 그린다.
@@ -67,7 +69,7 @@ export const storyStyle: StyleSpecification = {
       'fill-extrusion-color': ['case', ['>', tall, 45], '#93a3a8', ['>', tall, 20], '#cbc8b9', '#cfccbd'], 'fill-extrusion-vertical-gradient': true, 'fill-extrusion-opacity': 1,
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.4, 0, 14.4, tall], 'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 13.4, 0, 14.4, ['coalesce', ['get', 'render_min_height'], 0]] } },
     { id: 'road-name', type: 'symbol', ...v('transportation_name'), minzoom: 15.5, layout: { 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': name, 'text-font': font, 'text-size': 11.5 }, paint: { ...ink } },
-    { id: 'poi-name', type: 'symbol', ...v('poi'), minzoom: 15.2, filter: ['all', cls('school', 'college', 'university', 'hospital', 'cemetery', 'place_of_worship', 'monument', 'castle', 'museum', 'attraction', 'town_hall', 'stadium', 'library'), ['<=', ['get', 'rank'], ['step', ['zoom'], 6, 16.2, 14, 17.4, 40]]],
+    { id: 'poi-name', type: 'symbol', ...v('poi'), minzoom: 15.2, filter: ['all', cls('school', 'hospital', 'cemetery', 'place_of_worship', 'monument', 'castle', 'museum', 'attraction', 'town_hall', 'stadium'), ['!', ['in', ['get', 'subclass'], ['literal', ['clinic', 'doctors', 'dentist', 'kindergarten', 'artwork', 'gallery', 'viewpoint']]]], ['<=', ['get', 'rank'], ['step', ['zoom'], 6, 16.2, 14, 17.4, 40]]],
       layout: { 'text-field': name, 'text-font': font, 'text-size': 12.5, 'text-max-width': 9, 'text-padding': 14, 'symbol-sort-key': ['get', 'rank'], ...pill() }, paint: plate },
     { id: 'station-name', type: 'symbol', ...v('poi'), minzoom: 14.6, filter: cls('railway'), layout: { 'text-field': name, 'text-font': font, 'text-size': 12.5, 'text-padding': 10, ...pill(true) }, paint: { 'text-color': '#ffffff' } },
     { id: 'town-name', type: 'symbol', ...v('place'), minzoom: 9, maxzoom: 16, filter: cls('town', 'village', 'suburb'), layout: { 'text-field': name, 'text-font': font, 'text-size': 13, 'text-padding': 10 }, paint: { ...ink } },
