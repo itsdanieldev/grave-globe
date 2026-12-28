@@ -80,7 +80,7 @@ h1 { text-shadow: 0 1px 3px var(--space), 0 0 12px var(--space), 0 0 24px var(--
 #card:focus { outline: none; }
 #card :focus-visible { outline-color: #a25a10; }
 
-#home { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); min-height: 46px; padding: 0 20px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--deep); font-weight: 500; }
+#home { position: fixed; left: max(50%, 442px); bottom: 26px; transform: translateX(-50%); min-height: 46px; padding: 0 20px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--deep); font-weight: 500; }
 #home:hover { border-color: var(--ember); }
 #notice { position: fixed; z-index: 5; inset: auto 24px 90px; margin: auto; max-width: 460px; padding: 16px 20px; background: var(--stone); color: var(--ink); border-radius: 8px; }
 #map .maplibregl-ctrl-attrib { background: rgb(16 32 38 / .7); color: var(--dim); font-size: 12px; }
@@ -97,7 +97,8 @@ h1 { text-shadow: 0 1px 3px var(--space), 0 0 12px var(--space), 0 0 24px var(--
 .dial .left svg { rotate: -90deg; } .dial .right svg { rotate: 90deg; } .dial .down svg { rotate: 180deg; }
 .dial .middle i { width: 11px; height: 26px; rotate: var(--turn, 0deg); background: linear-gradient(#f08a24 50%, var(--paper) 50%); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 #angle { position: fixed; right: 28px; bottom: 44px; }
-body.reading #angle { right: 440px; }
+body.reading #angle { right: 440px; bottom: 86px; }
+@media (max-width: 1000px) { body.reading #home { display: none; } }
 #stand-angle { position: absolute; z-index: 1; right: 32px; bottom: 132px; }
 
 /* 무덤 앞 */
@@ -130,7 +131,7 @@ body.reading #angle { right: 440px; }
   h1 { font-size: 23px; margin: 0 0 2px; }
   .filters select { font-size: 16px; }
   .legend { left: 14px; bottom: 14px; gap: 11px; padding: 7px 11px; font-size: 13px; }
-  #home { bottom: 66px; }
+  #home { left: 50%; bottom: 66px; }
   #card { top: auto; right: 0; left: 0; bottom: 0; width: auto; max-height: 58dvh; padding: 22px 20px calc(20px + env(safe-area-inset-bottom)); border-radius: 30px 30px 0 0; }
   #card:not(.flat) .close, .close { margin: 0 0 -44px; }
   .portrait { float: left; width: 96px; height: 120px; margin: 0 18px 14px 0; border-radius: 48px 48px 3px 3px; box-shadow: 0 0 0 1px rgb(35 37 31 / .25); }
@@ -147,7 +148,7 @@ body.reading #angle { right: 440px; }
   .stand-actions > :not(.hint) { flex: 1; justify-content: center; padding: 0 8px; white-space: nowrap; }
   .hint { display: none; }
   .dial { grid-template: repeat(3, 34px) / repeat(3, 34px); padding: 2px; }
-  #angle { right: 14px; bottom: 60px; }
+  #angle { right: 14px; bottom: 122px; }
   body.reading #angle { right: 10px; bottom: auto; top: calc(max(14px, env(safe-area-inset-top)) + 92px); }
   #stand-angle { right: 14px; bottom: auto; top: 42%; }
   #real { top: max(14px, env(safe-area-inset-top)); right: 14px; width: 128px; padding: 5px 5px 0; }
