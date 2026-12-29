@@ -1,11 +1,5 @@
 import * as THREE from 'three'
 
-/** 지도와 무덤 장면이 함께 쓰는 애니메이션 그림체: 세 단계로 끊어지는 명암과 같은 모양의 나무 */
-const steps = new THREE.DataTexture(new Uint8Array([110, 110, 110, 255, 190, 190, 190, 255, 255, 255, 255, 255]), 3, 1)
-steps.minFilter = steps.magFilter = THREE.NearestFilter
-steps.needsUpdate = true
-export const toonMaterial = (p: THREE.MeshToonMaterialParameters) => new THREE.MeshToonMaterial({ gradientMap: steps, ...p })
-
 /** 아래에서 위로 색이 번지게 칠한다. */
 export function paint(geo: THREE.BufferGeometry, color: number, top = color) {
   const p = geo.attributes.position, a = new THREE.Color(color), b = new THREE.Color(top), c = new Float32Array(p.count * 3)

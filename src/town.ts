@@ -30,10 +30,10 @@ const GREEN_ROOFS = [0x7fa283, 0x8aab8a, 0x739a7e, 0xb5b1a3, 0xa9a697]
 const PITCHED = [0xa9604a, 0xb5705a, 0x97533f, 0x6d7a80, 0x7d6a5c, 0xb87b58]
 
 /** 벽에 창문을 그린다. 멀어서 잘게 뭉개질 크기가 되면 평균 색으로 바꿔 어른거리지 않게 한다. */
-function facades(mat: THREE.MeshLambertMaterial) {
+export function facades(mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial) {
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = 'attribute vec4 wall; varying vec4 vWall;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = wall;')
-    sh.fragmentShader = `varying vec4 vWall;
+    sh.fragmentShader = `varying vec4 vWall; float shine = 0.;
       float rnd(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float box(vec2 f, vec2 lo, vec2 hi, vec2 a){ vec2 s = smoothstep(lo - a, lo + a, f) * (1. - smoothstep(hi - a, hi + a, f)); return s.x * s.y; }
       ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
@@ -53,9 +53,10 @@ function facades(mat: THREE.MeshLambertMaterial) {
         float bar = s > .5 && s < 1.5 ? 0. : box(f, vec2((lo.x + hi.x) * .5 - .018, lo.y), vec2((lo.x + hi.x) * .5 + .018, hi.y), a);
         vec3 fine = mix(wallC, glass, mask * (1. - .7 * bar));
         vec3 far = mix(diffuseColor.rgb, s > .5 && s < 1.5 ? vec3(.20, .30, .35) : vec3(.17, .19, .20), (s > .5 && s < 1.5 ? .72 : 1.) * (hi.x - lo.x) * (hi.y - lo.y) * .8);
-        diffuseColor.rgb = mix(far, fine, near);
+        diffuseColor.rgb = mix(far, fine, near); shine = mask * (1. - bar);
       }
       if (vWall.z < 5.5) diffuseColor.rgb *= mix(.80, 1., smoothstep(0., 1.6, vWall.y));`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .12, shine);')
       // 지도 좌표는 거울상이라 앞뒤 판정이 뒤집힌다. 넣어 준 방향을 그대로 쓴다.
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
   }
@@ -63,7 +64,7 @@ function facades(mat: THREE.MeshLambertMaterial) {
 }
 
 /** 네모와 세모를 이어 붙여 한 덩어리로 만든다. */
-class Mesher {
+export class Mesher {
   at: number[] = []; normal: number[] = []; color: number[] = []; wall: number[] = []; index: number[] = []
   private c = new THREE.Color()
   corner(x: number, y: number, z: number, n: number[], hex: number, w: number[]) {
@@ -93,7 +94,7 @@ class Mesher {
 }
 
 /** 건물 하나. 색과 지붕을 모르면 종류와 크기로 짐작한다. */
-function raise(m: Mesher, b: Building, seed: number, korea: boolean) {
+export function raise(m: Mesher, b: Building, seed: number, korea: boolean) {
   const size = Math.abs(b.rings[0].reduce((s, [x, z], i, r) => { const [a, c] = r[(i + 1) % r.length]; return s + x * c - a * z }, 0)) / 2
   const style = b.style ?? (b.height > 45 ? 1 : b.height > 24 ? 0 : size < 30 ? 5 : seed < 0.18 ? 2 : 3), base = b.base ?? 0
   const pick = (list: number[], k: number) => list[Math.floor(((seed * k) % 1) * list.length)]

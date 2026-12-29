@@ -11,22 +11,17 @@ export function dial({ by, reset, name }: Turn) {
   const arrow = (side: string, label: string, right: number, up: number) => {
     const b = h('button', { type: 'button', className: side, title: label, ariaLabel: label })
     b.innerHTML = ARROW
-    let held = 0
-    const stop = () => { cancelAnimationFrame(held); held = 0 }
+    let held = 0, last = 0
+    // 짧게 누르면 조금만, 길게 누르면 계속 돈다. 화면이 느려도 누른 시간만큼 돌린다.
+    const turn = (now: number) => { if (now <= last) return; const d = (Math.min(now - last, 1500) / 1000) * SPEED; last = now; by(right * d, up * d) }
+    const stop = () => { if (!held) return; cancelAnimationFrame(held); held = 0; turn(performance.now()) }
     b.addEventListener('pointerdown', (e) => {
       if (e.button) return
       b.setPointerCapture(e.pointerId)
       stop()
-      let last = performance.now()
-      const born = last
+      last = performance.now() + 160
       by(right * 3, up * 3)
-      const run = (now: number) => {
-        const d = Math.min(now - last, 60) / 1000 * SPEED
-        last = now
-        // 짧게 누르면 조금만, 길게 누르면 계속 돈다.
-        if (now - born > 160) by(right * d, up * d)
-        held = requestAnimationFrame(run)
-      }
+      const run = (now: number) => { turn(now); held = requestAnimationFrame(run) }
       held = requestAnimationFrame(run)
     })
     for (const e of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(e, stop)

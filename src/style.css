@@ -109,7 +109,7 @@ body.reading #angle { right: 440px; bottom: 86px; }
 #stand.waiting #stand-view { opacity: 0; }
 .wait { color: #2f4a3a; position: absolute; inset: 0; display: grid; place-content: center; margin: 0; font: 500 21px/1.4 var(--carved); pointer-events: none; transition: opacity .5s; }
 #stand:not(.waiting) .wait { opacity: 0; }
-#stand::after { content: ''; position: absolute; inset: 58% 0 0; background: linear-gradient(transparent, rgb(14 32 22 / .62) 55%, rgb(12 26 18 / .86)); pointer-events: none; }
+#stand::after { content: ''; position: absolute; inset: 58% 0 0; background: linear-gradient(transparent, rgb(14 32 22 / .5) 55%, rgb(12 26 18 / .8)); pointer-events: none; }
 .stand-text, .stand-actions, #real { position: absolute; z-index: 1; }
 .stand-text { text-shadow: 0 1px 3px rgb(10 24 16 / .8), 0 0 12px rgb(10 24 16 / .5); left: 32px; bottom: 28px; max-width: 440px; pointer-events: none; }
 .stand-text h2 { margin: 0; font: 600 30px/1.25 var(--carved); letter-spacing: -.04em; }
